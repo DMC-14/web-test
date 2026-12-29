@@ -1398,6 +1398,286 @@ input[type='range']::-moz-range-thumb {
   font-size: 10px;
   color: var(--muted);
 }
+
+/* =========================================================
+   MOBILE TOUCH CONTROLS & COMPACT SINGLE SETTINGS HUD
+   ========================================================= */
+.drawer-mobile-quick {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.drawer-quick-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.drawer-quick-btn {
+  padding: 7px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.drawer-quick-btn.is-muted {
+  opacity: 0.6;
+}
+
+.drawer-quick-modes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.drawer-quick-modes .fpp-mode-btn {
+  padding: 6px 4px;
+  font-size: 10.5px;
+  text-align: center;
+}
+
+.mobile-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mobile-look-zone {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 58%;
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 1;
+}
+
+.mobile-joy-zone {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  width: 150px;
+  height: 150px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 2;
+}
+
+.mobile-joy-base {
+  position: relative;
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.42);
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+}
+
+.mobile-joy-base.is-sprinting {
+  border-color: rgba(250, 204, 21, 0.72);
+}
+
+.mobile-joy-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(248, 250, 252, 0.72);
+  border: 2px solid rgba(15, 23, 42, 0.25);
+  transform: translate(0px, 0px);
+  pointer-events: none;
+  transition: transform 0.04s linear;
+}
+
+.mobile-actions {
+  position: fixed;
+  right: max(14px, env(safe-area-inset-right, 0px));
+  bottom: max(18px, env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.mobile-action-row-top,
+.mobile-action-row-mid {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.m-btn {
+  pointer-events: auto;
+  touch-action: none;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.26);
+  background: rgba(15, 23, 42, 0.56);
+  color: #f8fafc;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.m-btn:active,
+.m-btn.is-active {
+  background: rgba(250, 204, 21, 0.88);
+  border-color: #fde047;
+  color: #0f172a;
+}
+
+.m-btn-sm {
+  width: 44px;
+  height: 44px;
+  font-size: 13px;
+}
+
+.m-btn-md {
+  width: 52px;
+  height: 52px;
+  font-size: 12px;
+}
+
+.m-btn-fire {
+  width: 74px;
+  height: 74px;
+  font-size: 13px;
+  background: rgba(239, 68, 68, 0.72);
+  border-color: rgba(252, 165, 165, 0.7);
+}
+
+.m-btn-fire:active,
+.m-btn-fire.is-active {
+  background: rgba(248, 113, 113, 0.95);
+  border-color: #fef2f2;
+  color: #0f172a;
+}
+
+.m-btn-pickup {
+  background: rgba(34, 197, 94, 0.75);
+  border-color: rgba(134, 239, 172, 0.8);
+}
+
+/* Compact phone HUD: hide non-essential overlays and keep everything inside the single Settings button */
+body.is-mobile .telemetry-pill,
+body.is-mobile .bottom-bar-wrap,
+body.is-mobile #fpp-mode-hud .fpp-mode-pills,
+body.is-mobile #fpp-mode-readout,
+body.is-mobile #btn-fpp-tuner,
+body.is-mobile #btn-fpp-mute,
+body.is-mobile #fpp-ammo-readout,
+body.is-mobile .fpp-hud-meta {
+  display: none !important;
+}
+
+body.is-mobile .drawer-mobile-quick {
+  display: flex;
+}
+
+body.is-mobile .drawer-toggle {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 12px;
+  justify-content: center;
+}
+
+body.is-mobile .drawer-toggle span {
+  display: none;
+}
+
+body.is-mobile .controls-wrapper {
+  top: max(10px, env(safe-area-inset-top, 0px));
+  right: max(10px, env(safe-area-inset-right, 0px));
+}
+
+body.is-mobile .controls-drawer {
+  width: min(86vw, 310px);
+  max-height: calc(100dvh - 76px);
+  overscroll-behavior: contain;
+  background: rgba(15, 23, 42, 0.92);
+  backdrop-filter: none;
+}
+
+body.is-mobile .fpp-mode-hud {
+  top: max(10px, env(safe-area-inset-top, 0px));
+  padding: 4px 10px;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: none;
+}
+
+body.is-mobile .fpp-weapon-hud {
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 320px);
+  min-width: 170px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.68);
+  backdrop-filter: none;
+  z-index: 28;
+}
+
+body.is-mobile .fpp-slots {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 4px;
+  scrollbar-width: none;
+}
+
+body.is-mobile .fpp-slots::-webkit-scrollbar {
+  display: none;
+}
+
+body.is-mobile .fpp-slot {
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  body.is-mobile .fpp-weapon-hud {
+    bottom: auto;
+    top: max(58px, calc(env(safe-area-inset-top, 0px) + 52px));
+    max-width: calc(100vw - 24px);
+  }
+  body.is-mobile .mobile-joy-zone {
+    width: 132px;
+    height: 132px;
+  }
+  body.is-mobile .mobile-joy-base {
+    width: 102px;
+    height: 102px;
+  }
+}
 .mp-empty {
   font-size: 11px;
   color: var(--muted);

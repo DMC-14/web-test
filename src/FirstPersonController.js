@@ -128,6 +128,8 @@ export class FirstPersonController {
 
     // Input state
     this._keys = new Set();
+    this._mobileMove = { x: 0, y: 0, sprint: false };
+    this._mobileCrouch = false;
 
     // Reusable math temporaries
     this._raycaster = new THREE.Raycaster();
@@ -1391,16 +1393,18 @@ export class FirstPersonController {
     this._forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
-    let moveF = 0;
-    let moveR = 0;
+    let moveF = this._mobileMove.y || 0;
+    let moveR = this._mobileMove.x || 0;
     if (this._keys.has('KeyW') || this._keys.has('ArrowUp')) moveF += 1;
     if (this._keys.has('KeyS') || this._keys.has('ArrowDown')) moveF -= 1;
     if (this._keys.has('KeyD') || this._keys.has('ArrowRight')) moveR += 1;
     if (this._keys.has('KeyA') || this._keys.has('ArrowLeft')) moveR -= 1;
 
     this.isCrouching =
-      this._keys.has('ShiftLeft') || this._keys.has('ShiftRight');
-    if (moveF <= 0 || this.isCrouching || this.viewmodel.isAiming) {
+      this._mobileCrouch || this._keys.has('ShiftLeft') || this._keys.has('ShiftRight');
+    if (this._mobileMove.sprint && moveF > 0.3 && !this.isCrouching && !this.viewmodel.isAiming) {
+      this._isSprinting = true;
+    } else if (moveF <= 0 || this.isCrouching || this.viewmodel.isAiming) {
       this._isSprinting = false;
     }
     const isSprinting = this._isSprinting;
@@ -1657,6 +1661,96 @@ export class FirstPersonController {
         this.onPickupPrompt?.(pickup);
       }
     }
+  }
+
+  // Mobile touch input API (called by virtual joystick, look zone, and action buttons)
+  setMobileMove(x, y, sprint = false) {
+    this._mobileMove.x = THREE.MathUtils.clamp(x || 0, -1, 1);
+    this._mobileMove.y = THREE.MathUtils.clamp(y || 0, -1, 1);
+    this._mobileMove.sprint = Boolean(sprint);
+    if (!this._mobileMove.sprint) this._isSprinting = false;
+  }
+
+  applyMobileLook(dx, dy) {
+    if (!this.enabled || this.isDead) return;
+    const isScoped = this.viewmodel.isAiming && this.viewmodel.isSniperClass?.();
+    const zoomScale = isScoped ? 0.35 : 1.0;
+    const sens = this.mouseSensitivity * 1.65 * zoomScale;
+    this.yaw -= dx * sens;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -1.35, 1.35);
+    this._applyRotation();
+  }
+
+  triggerMobileJump() {
+    if (!this.enabled) return;
+    if (this.isDead) {
+      if (this.isBrMode && this._brDeadGrace <= 0) {
+        this.onBrRestart?.();
+      } else if (!this.isBrMode) {
+        this.respawnPlayer();
+      }
+      return;
+    }
+    if (this.grounded) {
+      this.velocity.y = this.jumpVelocity;
+      this.grounded = false;
+      this.audio?.playJump?.();
+    }
+  }
+
+  toggleMobileCrouch() {
+    this._mobileCrouch = !this._mobileCrouch;
+    return this._mobileCrouch;
+  }
+
+  setMobileFire(down) {
+    if (!this.enabled || this.isDead) {
+      this._primaryDown = false;
+      return;
+    }
+    if (this.viewmodel.mode === 'grenade') {
+      if (down) {
+        this._holdingGrenade = true;
+        this.viewmodel.isHoldingGrenade = true;
+        this.audio?.playGrenadePin?.();
+      } else if (this._holdingGrenade) {
+        this._holdingGrenade = false;
+        this.viewmodel.isHoldingGrenade = false;
+        this._throwGrenade(false);
+      }
+      return;
+    }
+    this._primaryDown = Boolean(down);
+    if (down) {
+      this._firePrimary();
+    }
+  }
+
+  triggerMobileAds() {
+    if (!this.enabled || this.isDead) return;
+    if (this.viewmodel.mode === 'melee') {
+      this._performMeleeAttack(true);
+      return;
+    }
+    if (this.viewmodel.mode === 'grenade') {
+      this._throwGrenade(true);
+      return;
+    }
+    if (typeof this.viewmodel.cycleAim === 'function') {
+      this.viewmodel.cycleAim(this.audio);
+    } else {
+      this.viewmodel.isAiming = !this.viewmodel.isAiming;
+    }
+  }
+
+  triggerMobileReload() {
+    if (!this.enabled || this.isDead) return;
+    this.viewmodel.triggerReload(this.audio);
+  }
+
+  triggerMobilePickup() {
+    if (!this.enabled || this.isDead) return;
+    this._tryPickupWeapon();
   }
 
   dispose() {

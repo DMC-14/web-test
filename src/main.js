@@ -984,12 +984,196 @@ const fppController = new FirstPersonController(camera, renderer.domElement, {
       const label = fppBtn.querySelector('span');
       if (label) label.textContent = isFpp ? 'Exit FPP' : 'Walk (FPP)';
     }
+    const mobileControlsEl = document.getElementById('mobile-controls');
+    if (mobileControlsEl) {
+      mobileControlsEl.classList.toggle('is-hidden', !(isMobileDevice && isFpp));
+    }
+    const mQuickFppEl = document.getElementById('m-quick-fpp');
+    if (mQuickFppEl) {
+      mQuickFppEl.textContent = isFpp ? 'Exit FPP' : 'Walk (FPP)';
+    }
     const hint = document.getElementById('inspector-name');
     if (hint && isFpp) {
       hint.textContent =
         'FPP: WASD walk · 2×W sprint · Shift crouch · Space jump · 1–6 / Scroll loadout · F pickup · G discard · B mode · T tune · P exit';
     }
   },
+});
+
+// Mobile / Touch Device Detection & Compact Touch Controls
+const isMobileDevice =
+  window.matchMedia?.('(pointer: coarse)')?.matches ||
+  (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && window.innerWidth <= 1024);
+document.body.classList.toggle('is-mobile', isMobileDevice);
+
+const mBtnPickup = document.getElementById('m-btn-pickup');
+const origOnPickupPrompt = fppController.onPickupPrompt;
+fppController.onPickupPrompt = (pickup) => {
+  origOnPickupPrompt?.(pickup);
+  if (mBtnPickup) mBtnPickup.classList.toggle('is-hidden', !pickup);
+};
+
+// Compact quick actions inside the single Settings drawer
+document.getElementById('m-quick-fpp')?.addEventListener('click', () => {
+  document.getElementById('btn-fpp-toggle')?.click();
+  document.getElementById('controls-drawer')?.classList.add('is-collapsed');
+  document.getElementById('drawer-toggle')?.setAttribute('aria-expanded', 'false');
+});
+document.getElementById('m-quick-reset')?.addEventListener('click', () => {
+  document.getElementById('btn-reset-view')?.click();
+  document.getElementById('controls-drawer')?.classList.add('is-collapsed');
+  document.getElementById('drawer-toggle')?.setAttribute('aria-expanded', 'false');
+});
+const mQuickMuteBtn = document.getElementById('m-quick-mute');
+mQuickMuteBtn?.addEventListener('click', () => {
+  document.getElementById('btn-fpp-mute')?.click();
+  const muted = Boolean(fppController.audio?.muted);
+  mQuickMuteBtn.textContent = muted ? 'SFX Off' : 'SFX On';
+  mQuickMuteBtn.classList.toggle('is-muted', muted);
+});
+for (const btn of document.querySelectorAll('[data-mobile-mode]')) {
+  btn.addEventListener('click', () => {
+    const mode = btn.dataset.mobileMode;
+    if (!mode) return;
+    setFppGameMode(mode);
+    for (const b of document.querySelectorAll('[data-mobile-mode]')) {
+      b.classList.toggle('is-active', b.dataset.mobileMode === mode);
+    }
+    document.getElementById('controls-drawer')?.classList.add('is-collapsed');
+    document.getElementById('drawer-toggle')?.setAttribute('aria-expanded', 'false');
+  });
+}
+
+// Multi-touch virtual joystick (left thumb)
+const joyZone = document.getElementById('mobile-joy-zone');
+const joyBase = document.getElementById('mobile-joy-base');
+const joyThumb = document.getElementById('mobile-joy-thumb');
+if (joyZone && joyBase && joyThumb) {
+  let joyPointerId = null;
+  let joyOrigin = { x: 0, y: 0 };
+  const maxRadius = 40;
+
+  const updateJoy = (clientX, clientY) => {
+    const dx = clientX - joyOrigin.x;
+    const dy = clientY - joyOrigin.y;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, maxRadius);
+    const angle = Math.atan2(dy, dx);
+    const tx = Math.cos(angle) * clamped;
+    const ty = Math.sin(angle) * clamped;
+    joyThumb.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px)`;
+    const normX = tx / maxRadius;
+    const normY = -ty / maxRadius;
+    const sprint = dist > maxRadius * 0.85 && normY > 0.55;
+    joyBase.classList.toggle('is-sprinting', sprint);
+    fppController.setMobileMove(normX, normY, sprint);
+  };
+
+  const resetJoy = () => {
+    joyPointerId = null;
+    joyThumb.style.transform = 'translate(0px, 0px)';
+    joyBase.classList.remove('is-sprinting');
+    fppController.setMobileMove(0, 0, false);
+  };
+
+  joyZone.addEventListener('pointerdown', (e) => {
+    if (joyPointerId !== null) return;
+    e.preventDefault();
+    joyPointerId = e.pointerId;
+    joyZone.setPointerCapture?.(e.pointerId);
+    const rect = joyBase.getBoundingClientRect();
+    joyOrigin = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+    updateJoy(e.clientX, e.clientY);
+  });
+  joyZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    e.preventDefault();
+    updateJoy(e.clientX, e.clientY);
+  });
+  joyZone.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    resetJoy();
+  });
+  joyZone.addEventListener('pointercancel', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    resetJoy();
+  });
+}
+
+// Multi-touch right-side look drag zone
+const lookZone = document.getElementById('mobile-look-zone');
+if (lookZone) {
+  let lookPointerId = null;
+  let lastLook = { x: 0, y: 0 };
+
+  lookZone.addEventListener('pointerdown', (e) => {
+    if (lookPointerId !== null) return;
+    e.preventDefault();
+    lookPointerId = e.pointerId;
+    lookZone.setPointerCapture?.(e.pointerId);
+    lastLook = { x: e.clientX, y: e.clientY };
+  });
+  lookZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== lookPointerId) return;
+    e.preventDefault();
+    const dx = e.clientX - lastLook.x;
+    const dy = e.clientY - lastLook.y;
+    lastLook = { x: e.clientX, y: e.clientY };
+    fppController.applyMobileLook(dx, dy);
+  });
+  const endLook = (e) => {
+    if (e.pointerId !== lookPointerId) return;
+    lookPointerId = null;
+  };
+  lookZone.addEventListener('pointerup', endLook);
+  lookZone.addEventListener('pointercancel', endLook);
+}
+
+// Mobile Action Buttons
+const mBtnFire = document.getElementById('m-btn-fire');
+if (mBtnFire) {
+  mBtnFire.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    mBtnFire.classList.add('is-active');
+    fppController.setMobileFire(true);
+  });
+  const stopFire = (e) => {
+    e.preventDefault();
+    mBtnFire.classList.remove('is-active');
+    fppController.setMobileFire(false);
+  };
+  mBtnFire.addEventListener('pointerup', stopFire);
+  mBtnFire.addEventListener('pointercancel', stopFire);
+  mBtnFire.addEventListener('pointerleave', stopFire);
+}
+
+document.getElementById('m-btn-ads')?.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  fppController.triggerMobileAds();
+});
+document.getElementById('m-btn-jump')?.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  fppController.triggerMobileJump();
+});
+const mBtnCrouch = document.getElementById('m-btn-crouch');
+mBtnCrouch?.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const active = fppController.toggleMobileCrouch();
+  mBtnCrouch.classList.toggle('is-active', active);
+});
+document.getElementById('m-btn-reload')?.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  fppController.triggerMobileReload();
+});
+mBtnPickup?.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  fppController.triggerMobilePickup();
 });
 // Attach FPP viewmodel (hands, rifle, custom AWMP / M82A1) to dedicated zero-warp viewmodel scene
 vmScene.add(fppController.viewmodel.root);

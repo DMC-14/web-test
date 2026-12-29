@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Campus 3D — Interactive Environment</title>
     <link
       rel="icon"
@@ -85,6 +85,21 @@
         </button>
 
         <div id="controls-drawer" class="glass controls-drawer is-collapsed" aria-hidden="true">
+          <!-- Compact Quick Actions (shown inside single Settings button on mobile) -->
+          <div class="drawer-mobile-quick" aria-label="Quick actions">
+            <div class="drawer-quick-row">
+              <button id="m-quick-fpp" type="button" class="drawer-quick-btn">Exit FPP</button>
+              <button id="m-quick-reset" type="button" class="drawer-quick-btn">Reset</button>
+              <button id="m-quick-mute" type="button" class="drawer-quick-btn">SFX On</button>
+            </div>
+            <div class="drawer-quick-modes">
+              <button type="button" class="fpp-mode-btn" data-mobile-mode="practice">Practice</button>
+              <button type="button" class="fpp-mode-btn" data-mobile-mode="zombie">Zombie</button>
+              <button type="button" class="fpp-mode-btn" data-mobile-mode="ffa">FFA</button>
+              <button type="button" class="fpp-mode-btn" data-mobile-mode="br">BR</button>
+            </div>
+          </div>
+
           <!-- Settings Tabs -->
           <div class="drawer-tabs segmented" role="tablist" aria-label="Settings tabs">
             <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-drawer-tab="env">Environment</button>
@@ -604,6 +619,27 @@
         <div class="fpp-tuner-footer">
           <button id="btn-tuner-reset" type="button" class="fpp-mute-btn">Reset</button>
           <button id="btn-tuner-copy" type="button" class="fpp-mute-btn">Copy Values</button>
+        </div>
+      </div>
+      <!-- Mobile Touch Controls (auto-shown on touch devices in FPP mode) -->
+      <div id="mobile-controls" class="mobile-controls is-hidden" aria-label="Mobile touch controls">
+        <div id="mobile-look-zone" class="mobile-look-zone" aria-hidden="true"></div>
+        <div id="mobile-joy-zone" class="mobile-joy-zone" aria-label="Move joystick">
+          <div id="mobile-joy-base" class="mobile-joy-base">
+            <div id="mobile-joy-thumb" class="mobile-joy-thumb"></div>
+          </div>
+        </div>
+        <div id="mobile-actions" class="mobile-actions" aria-label="Action buttons">
+          <div class="mobile-action-row-top">
+            <button id="m-btn-pickup" type="button" class="m-btn m-btn-sm m-btn-pickup is-hidden" aria-label="Pickup">F</button>
+            <button id="m-btn-reload" type="button" class="m-btn m-btn-sm" aria-label="Reload">R</button>
+            <button id="m-btn-crouch" type="button" class="m-btn m-btn-sm" aria-label="Crouch">C</button>
+          </div>
+          <div class="mobile-action-row-mid">
+            <button id="m-btn-ads" type="button" class="m-btn m-btn-md" aria-label="Aim or Scope">ADS</button>
+            <button id="m-btn-jump" type="button" class="m-btn m-btn-md" aria-label="Jump">JMP</button>
+          </div>
+          <button id="m-btn-fire" type="button" class="m-btn m-btn-fire" aria-label="Fire">FIRE</button>
         </div>
       </div>
     </div>
