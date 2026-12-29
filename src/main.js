@@ -1044,6 +1044,50 @@ for (const btn of document.querySelectorAll('[data-mobile-mode]')) {
   });
 }
 
+// 3 Selectable Mobile Control Layouts (Classic / Claw / Lefty)
+const MOBILE_LAYOUT_KEY = 'sunn_mobile_layout_v1';
+const layoutBtns = Array.from(document.querySelectorAll('[data-mobile-layout]'));
+const applyMobileLayout = (layout) => {
+  const valid = layout === 'claw' || layout === 'lefty' ? layout : 'classic';
+  document.body.dataset.mobileLayout = valid;
+  for (const b of layoutBtns) {
+    b.classList.toggle('is-active', b.dataset.mobileLayout === valid);
+  }
+  try {
+    localStorage.setItem(MOBILE_LAYOUT_KEY, valid);
+  } catch {
+    // ignore storage errors
+  }
+};
+let savedLayout = 'classic';
+try {
+  savedLayout = localStorage.getItem(MOBILE_LAYOUT_KEY) || 'classic';
+} catch {
+  // ignore
+}
+applyMobileLayout(savedLayout);
+for (const btn of layoutBtns) {
+  btn.addEventListener('click', () => {
+    applyMobileLayout(btn.dataset.mobileLayout);
+    const label = btn.dataset.mobileLayout === 'claw'
+      ? 'Claw (3-Finger)'
+      : btn.dataset.mobileLayout === 'lefty'
+        ? 'Left-Handed'
+        : 'Classic (2-Thumb)';
+    showBrToast(`Layout: ${label}`, 2.0);
+  });
+}
+
+// Disable pan zone whenever the Settings drawer is open so drawer taps always register
+const drawerEl = document.getElementById('controls-drawer');
+if (drawerEl) {
+  const syncDrawerOpen = () => {
+    document.body.classList.toggle('drawer-open', !drawerEl.classList.contains('is-collapsed'));
+  };
+  syncDrawerOpen();
+  new MutationObserver(syncDrawerOpen).observe(drawerEl, { attributes: true, attributeFilter: ['class'] });
+}
+
 // Multi-touch virtual joystick (left thumb)
 const joyZone = document.getElementById('mobile-joy-zone');
 const joyBase = document.getElementById('mobile-joy-base');
