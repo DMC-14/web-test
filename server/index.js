@@ -260,6 +260,24 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (msg.type === 'grenade') {
+      broadcast(
+        room,
+        {
+          type: 'grenade',
+          id: meta.id,
+          fromName: meta.name,
+          origin: msg.origin,
+          velocity: msg.velocity,
+          fuseSeconds: Math.max(0.2, Math.min(8, Number(msg.fuseSeconds) || 3.0)),
+          radius: Math.max(1, Math.min(20, Number(msg.radius) || 8.5)),
+          maxDamage: Math.max(0, Math.min(250, Number(msg.maxDamage) || 160)),
+        },
+        meta.id
+      );
+      return;
+    }
+
     if (msg.type === 'hit') {
       const target = room.clients.get(msg.targetId);
       if (!target) return;

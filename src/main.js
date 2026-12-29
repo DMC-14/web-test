@@ -706,6 +706,51 @@ const mpClient = new MultiplayerClient({
     applyEnvironmentSnapshot(env);
     showBrToast('Synced environment to host preset.', 2.4);
   },
+  onRemoteGrenade: (msg) => {
+    if (!Array.isArray(msg.origin) || !Array.isArray(msg.velocity)) return;
+    const origin = new THREE.Vector3(msg.origin[0], msg.origin[1], msg.origin[2]);
+    const velocity = new THREE.Vector3(msg.velocity[0], msg.velocity[1], msg.velocity[2]);
+    fppController.audio?.playGrenadeThrow?.();
+    ballisticsFX.spawnGrenade({
+      origin,
+      velocity,
+      fuseSeconds: msg.fuseSeconds || 3.0,
+      radius: msg.radius || 8.5,
+      maxDamage: msg.maxDamage || 160,
+      floorGrid: campusFloorGrid,
+      wallGrid: campusWallGrid,
+      onBounce: (speed) => {
+        fppController.audio?.playGrenadeBounce?.(speed);
+      },
+      onExplode: (pos, radius, maxDamage) => {
+        const dist = camera.position.distanceTo(pos);
+        fppController.audio?.playExplosion?.(dist);
+
+        // Distance-attenuated camera blast shake
+        if (dist < 32) {
+          const shake = Math.pow(1 - dist / 32, 1.6);
+          fppController._recoilPitchVel += (0.55 + Math.random() * 0.35) * shake;
+          fppController._recoilRollVel += (Math.random() > 0.5 ? 1 : -1) * 0.65 * shake;
+          fppController._recoilYawVel += (Math.random() - 0.5) * 0.5 * shake;
+        }
+
+        // Apply accurate blast damage to the local player if inside blast radius
+        if (dist < radius && !fppController.isDead) {
+          const falloff = 1 - dist / radius;
+          const dmg = Math.round(maxDamage * Math.pow(falloff, 1.15));
+          if (dmg > 0) {
+            lastMpAttacker = {
+              fromId: msg.id,
+              fromName: msg.fromName || 'Enemy',
+              weapon: 'grenade',
+              damage: dmg,
+            };
+            fppController.takeDamage(dmg, pos, `${msg.fromName || 'Enemy'} [GRENADE]`);
+          }
+        }
+      },
+    });
+  },
   onIncomingHit: (msg) => {
     lastMpAttacker = msg;
     fppController.takeDamage(

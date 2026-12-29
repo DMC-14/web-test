@@ -136,7 +136,7 @@ function createMuzzleFlashGroup() {
 }
 
 export class MultiplayerClient {
-  constructor({ scene, getViewmodel, getBallisticsFX, getAudio, onIncomingHit, onStatusChange, onKillFeed, onEnvSync }) {
+  constructor({ scene, getViewmodel, getBallisticsFX, getAudio, onIncomingHit, onStatusChange, onKillFeed, onEnvSync, onRemoteGrenade }) {
     this.scene = scene;
     this.getViewmodel = getViewmodel;
     this.getBallisticsFX = getBallisticsFX;
@@ -145,6 +145,7 @@ export class MultiplayerClient {
     this.onStatusChange = onStatusChange;
     this.onKillFeed = onKillFeed;
     this.onEnvSync = onEnvSync;
+    this.onRemoteGrenade = onRemoteGrenade;
 
     const prefs = loadPrefs();
     this.playerName = prefs.name || `Player-${Math.floor(100 + Math.random() * 899)}`;
@@ -438,6 +439,11 @@ export class MultiplayerClient {
       return;
     }
 
+    if (msg.type === 'grenade') {
+      this.onRemoteGrenade?.(msg);
+      return;
+    }
+
     if (msg.type === 'hit') {
       this.onIncomingHit?.(msg);
       return;
@@ -710,6 +716,18 @@ export class MultiplayerClient {
       weapon,
       origin: [Number(origin.x.toFixed(2)), Number(origin.y.toFixed(2)), Number(origin.z.toFixed(2))],
       end: [Number(end.x.toFixed(2)), Number(end.y.toFixed(2)), Number(end.z.toFixed(2))],
+    });
+  }
+
+  reportGrenade(origin, velocity, fuseSeconds = 3.0, radius = 8.5, maxDamage = 160) {
+    if (!this.connected) return;
+    this._send({
+      type: 'grenade',
+      origin: [Number(origin.x.toFixed(2)), Number(origin.y.toFixed(2)), Number(origin.z.toFixed(2))],
+      velocity: [Number(velocity.x.toFixed(2)), Number(velocity.y.toFixed(2)), Number(velocity.z.toFixed(2))],
+      fuseSeconds,
+      radius,
+      maxDamage,
     });
   }
 

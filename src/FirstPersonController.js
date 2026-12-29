@@ -861,6 +861,8 @@ export class FirstPersonController {
     this._recoilPitchVel += underhand ? 0.08 : 0.18;
     this._recoilRollVel -= underhand ? 0.08 : 0.16;
 
+    this.getMultiplayer?.()?.reportGrenade?.(this._shotStart, this._grenadeVel, 3.0, 8.5, 160);
+
     ballistics.spawnGrenade({
       origin: this._shotStart,
       velocity: this._grenadeVel,
