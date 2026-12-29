@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Campus 3D — Interactive Environment</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23003049'/%3E%3Cpath d='M32 14L50 26V48H14V26L32 14Z' fill='none' stroke='%23fcbf49' stroke-width='4' stroke-linejoin='round'/%3E%3Crect x='26' y='34' width='12' height='14' rx='2' fill='%23fcbf49'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <canvas id="scene-canvas" aria-label="Interactive 3D Campus Viewport"></canvas>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="loading-overlay" role="status" aria-live="polite">
+      <div class="loading-card">
+        <div class="loading-badge">CAMPUS 3D</div>
+        <h1 class="loading-title">Initializing Environment</h1>
+        <p id="loading-status" class="loading-status">Preparing WebGL renderer…</p>
+        <div class="loading-track">
+          <div id="loading-bar" class="loading-bar" style="width: 0%"></div>
+        </div>
+        <div class="loading-meta">
+          <span id="loading-percent" class="loading-percent">0%</span>
+          <span class="loading-hint">REMODEL3_optimized.glb + Procedural Narra Canopy</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- HUD Layer -->
+    <div class="hud" aria-label="Scene controls">
+      <!-- Top-left Telemetry Pill -->
+      <div id="telemetry-pill" class="glass telemetry-pill" aria-label="Performance telemetry">
+        <div class="metric">
+          <span class="metric-label">FPS</span>
+          <span id="tel-fps" class="metric-value">--</span>
+        </div>
+        <span class="metric-divider" aria-hidden="true"></span>
+        <div class="metric">
+          <span class="metric-label">Draws</span>
+          <span id="tel-draws" class="metric-value">--</span>
+        </div>
+        <span class="metric-divider" aria-hidden="true"></span>
+        <div class="metric">
+          <span class="metric-label">Tris</span>
+          <span id="tel-tris" class="metric-value">--</span>
+        </div>
+        <span class="metric-divider" aria-hidden="true"></span>
+        <div class="metric">
+          <span class="metric-label">Trees</span>
+          <span id="tel-trees" class="metric-value metric-accent">--</span>
+        </div>
+      </div>
+
+      <!-- Top-right Collapsible Controls Drawer -->
+      <aside id="controls-wrapper" class="controls-wrapper">
+        <button
+          id="drawer-toggle"
+          class="glass drawer-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="controls-drawer"
+        >
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="4" y1="21" x2="4" y2="14"></line>
+            <line x1="4" y1="10" x2="4" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12" y2="3"></line>
+            <line x1="20" y1="21" x2="20" y2="16"></line>
+            <line x1="20" y1="12" x2="20" y2="3"></line>
+            <line x1="1" y1="14" x2="7" y2="14"></line>
+            <line x1="9" y1="8" x2="15" y2="8"></line>
+            <line x1="17" y1="16" x2="23" y2="16"></line>
+          </svg>
+          <span>Controls</span>
+        </button>
+
+        <div id="controls-drawer" class="glass controls-drawer is-collapsed" aria-hidden="true">
+          <!-- Settings Tabs -->
+          <div class="drawer-tabs segmented" role="tablist" aria-label="Settings tabs">
+            <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-drawer-tab="env">Environment</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-drawer-tab="br">Battle Royale</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-drawer-tab="mp">Online</button>
+          </div>
+
+          <!-- Tab 1: Environment Settings -->
+          <div id="drawer-tab-env" class="drawer-tab-panel is-active" role="tabpanel">
+          <!-- Sky & Sun Direction -->
+          <section class="control-section">
+            <div class="section-header">
+              <span class="section-title">Sky</span>
+              <span id="drawer-time-readout" class="section-readout">Noon (Fixed)</span>
+            </div>
+            <div class="slider-row">
+              <div class="slider-label-row">
+                <label for="slider-sun-azimuth">Sun Horizontal</label>
+                <span id="val-sun-azimuth" class="slider-value">0°</span>
+              </div>
+              <input id="slider-sun-azimuth" type="range" min="-180" max="180" step="1" value="0" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label-row">
+                <label for="slider-sun-elevation">Sun Vertical</label>
+                <span id="val-sun-elevation" class="slider-value">72°</span>
+              </div>
+              <input id="slider-sun-elevation" type="range" min="5" max="88" step="1" value="72" />
+            </div>
+          </section>
+
+          <!-- Atmosphere Sliders -->
+          <section class="control-section">
+            <div class="section-header">
+              <span class="section-title">Atmosphere</span>
+            </div>
+            <div class="slider-row">
+              <div class="slider-label-row">
+                <label for="slider-clouds">Cloud Cover</label>
+                <span id="val-clouds" class="slider-value">0.25</span>
+              </div>
+              <input id="slider-clouds" type="range" min="0" max="1" step="0.01" value="0.25" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label-row">
+                <label for="slider-fog">Fog Density</label>
+                <span id="val-fog" class="slider-value">0.0003</span>
+              </div>
+              <input id="slider-fog" type="range" min="0" max="0.005" step="0.0001" value="0.0003" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label-row">
+                <label for="slider-exposure">Exposure</label>
+                <span id="val-exposure" class="slider-value">1.00</span>
+              </div>
+              <input id="slider-exposure" type="range" min="0.4" max="2.0" step="0.02" value="1.00" />
+            </div>
+          </section>
+
+          <!-- Wind & Foliage Sliders -->
+          <section class="control-section">
+            <div class="section-header">
+              <span class="section-title">Foliage &amp; Wind</span>
+            </div>
+            <div class="slider-row">
+              <div class="slider-label-row">
+                <label for="slider-foliage-amount">Foliage Amount</label>
+                <span id="val-foliage-amount" class="slider-value">100%</span>
+              </div>
+              <input id="slider-foliage-amount" type="range" min="0" max="1" step="0.05" value="1" />
+            </div>
+            <label class="toggle-row" for="toggle-grass">
+              <span>Campus Grass</span>
+              <input id="toggle-grass" type="checkbox" checked />
+              <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            </label>
+            <div class="slider-row">
+              <div class="slider-label-row">
+                <label for="slider-grass-density">Grass Density</label>
+                <span id="val-grass-density" class="slider-value">68%</span>
+              </div>
+              <input id="slider-grass-density" type="range" min="0" max="3" step="0.05" value="0.68" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label-row">
+                <label for="slider-grass-fullness">Grass Fullness</label>
+                <span id="val-grass-fullness" class="slider-value">1.0×</span>
+              </div>
+              <input id="slider-grass-fullness" type="range" min="0.5" max="2.5" step="0.05" value="1.0" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label-row">
+                <label for="slider-wind-strength">Wind Strength</label>
+                <span id="val-wind-strength" class="slider-value">2.00</span>
+              </div>
+              <input id="slider-wind-strength" type="range" min="0" max="2.5" step="0.05" value="2.00" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-label-row">
+                <label for="slider-wind-turbulence">Wind Turbulence</label>
+                <span id="val-wind-turbulence" class="slider-value">0.40</span>
+              </div>
+              <input id="slider-wind-turbulence" type="range" min="0" max="2.0" step="0.05" value="0.40" />
+            </div>
+          </section>
+
+          <!-- Camera Views -->
+          <section class="control-section">
+            <div class="section-header">
+              <span class="section-title">Camera Views</span>
+            </div>
+            <div class="chip-grid" data-group="camera-presets">
+              <button type="button" class="chip is-active" data-camera-preset="Overview">Overview</button>
+              <button type="button" class="chip" data-camera-preset="Courtyard">Courtyard</button>
+              <button type="button" class="chip" data-camera-preset="Aerial Map">Aerial Map</button>
+              <button type="button" class="chip" data-camera-preset="Street Level">Street Level</button>
+              <button type="button" class="chip chip-span-2" data-camera-preset="Reset">Reset View</button>
+            </div>
+          </section>
+
+          <!-- Render Quality -->
+          <section class="control-section">
+            <div class="section-header">
+              <span class="section-title">Render Quality</span>
+            </div>
+            <div class="segmented" role="group" aria-label="Render quality">
+              <button type="button" class="seg-btn" data-quality="performance">Performance</button>
+              <button type="button" class="seg-btn is-active" data-quality="balanced">Balanced</button>
+              <button type="button" class="seg-btn" data-quality="high">High</button>
+            </div>
+          </section>
+
+          <!-- Toggles -->
+          <section class="control-section control-section-last">
+            <div class="section-header">
+              <span class="section-title">Effects &amp; Debug</span>
+            </div>
+            <label class="toggle-row" for="toggle-bloom">
+              <span>Cinematic Bloom</span>
+              <input id="toggle-bloom" type="checkbox" />
+              <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            </label>
+            <div class="slider-row">
+              <div class="slider-label-row">
+                <label for="input-bloom-color">Bloom Color</label>
+                <span id="val-bloom-color" class="slider-value">#ffffff</span>
+              </div>
+              <input id="input-bloom-color" type="color" value="#ffffff" style="width: 100%; height: 26px; border: 1px solid rgba(255,255,255,0.16); border-radius: 6px; background: transparent; cursor: pointer; padding: 0;" />
+            </div>
+            <label class="toggle-row" for="toggle-auto-orbit">
+              <span>Auto-Orbit</span>
+              <input id="toggle-auto-orbit" type="checkbox" />
+              <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            </label>
+            <label class="toggle-row" for="toggle-wireframe">
+              <span>Wireframe</span>
+              <input id="toggle-wireframe" type="checkbox" />
+              <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            </label>
+          </section>
+          </div>
+
+          <!-- Tab 2: Battle Royale Customizations -->
+          <div id="drawer-tab-br" class="drawer-tab-panel is-hidden" role="tabpanel">
+            <section class="control-section">
+              <div class="section-header">
+                <span class="section-title">Opponents &amp; AI</span>
+              </div>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <label for="br-npc-count">NPC Count</label>
+                  <span id="val-br-npc-count" class="slider-value">14</span>
+                </div>
+                <input id="br-npc-count" type="range" min="2" max="14" step="1" value="14" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <label for="br-npc-hp">NPC Health</label>
+                  <span id="val-br-npc-hp" class="slider-value">100 HP</span>
+                </div>
+                <input id="br-npc-hp" type="range" min="50" max="200" step="10" value="100" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <label for="br-skill-mix">Skill Tier</label>
+                </div>
+                <select id="br-skill-mix" class="br-select">
+                  <option value="random" selected>Randomized (All Tiers)</option>
+                  <option value="rookie">All Rookie</option>
+                  <option value="tactical">All Tactical</option>
+                  <option value="veteran">All Veteran</option>
+                  <option value="ace">All Ace</option>
+                </select>
+              </div>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <label for="br-strategy-mix">Strategy Archetype</label>
+                </div>
+                <select id="br-strategy-mix" class="br-select">
+                  <option value="random" selected>Randomized (All Styles)</option>
+                  <option value="rusher">All Rusher</option>
+                  <option value="flanker">All Flanker</option>
+                  <option value="marksman">All Marksman</option>
+                  <option value="scavenger">All Scavenger</option>
+                </select>
+              </div>
+            </section>
+
+            <section class="control-section">
+              <div class="section-header">
+                <span class="section-title">Loot &amp; M82A1 Drop</span>
+              </div>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <label for="br-loot-count">Scattered Weapons</label>
+                  <span id="val-br-loot-count" class="slider-value">26</span>
+                </div>
+                <input id="br-loot-count" type="range" min="6" max="40" step="2" value="26" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <label for="br-start-loadout">Starting Loadout</label>
+                </div>
+                <select id="br-start-loadout" class="br-select">
+                  <option value="scavenge" selected>Hands + Melee (Scavenge)</option>
+                  <option value="full">Full Arsenal (All Guns)</option>
+                </select>
+              </div>
+              <label class="toggle-row" for="br-drops-enabled">
+                <span>M82A1 Resource Drops</span>
+                <input id="br-drops-enabled" type="checkbox" checked />
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+              </label>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <label for="br-drop-interval">Drop Interval</label>
+                  <span id="val-br-drop-interval" class="slider-value">2:00</span>
+                </div>
+                <input id="br-drop-interval" type="range" min="30" max="300" step="15" value="120" />
+              </div>
+              <button id="btn-br-call-drop" type="button" class="br-action-btn br-action-secondary">
+                Drop M82A1 Crate Now
+              </button>
+            </section>
+
+            <section class="control-section">
+              <div class="section-header">
+                <span class="section-title">Safe Zone (Storm)</span>
+              </div>
+              <label class="toggle-row" for="br-zone-enabled">
+                <span>Shrinking Safe Zone</span>
+                <input id="br-zone-enabled" type="checkbox" checked />
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+              </label>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <label for="br-zone-start">Start Radius</label>
+                  <span id="val-br-zone-start" class="slider-value">130m</span>
+                </div>
+                <input id="br-zone-start" type="range" min="60" max="180" step="5" value="130" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <label for="br-zone-min">Final Radius</label>
+                  <span id="val-br-zone-min" class="slider-value">18m</span>
+                </div>
+                <input id="br-zone-min" type="range" min="10" max="60" step="2" value="18" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <label for="br-zone-speed">Shrink Speed</label>
+                  <span id="val-br-zone-speed" class="slider-value">0.42 m/s</span>
+                </div>
+                <input id="br-zone-speed" type="range" min="0.10" max="1.50" step="0.05" value="0.42" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-label-row">
+                  <label for="br-storm-dps">Storm Damage</label>
+                  <span id="val-br-storm-dps" class="slider-value">5 HP/s</span>
+                </div>
+                <input id="br-storm-dps" type="range" min="1" max="15" step="1" value="5" />
+              </div>
+            </section>
+
+            <section class="control-section control-section-last">
+              <div class="br-action-stack">
+                <button id="btn-br-apply-start" type="button" class="br-action-btn br-action-primary">
+                  Start / Restart Battle Royale
+                </button>
+                <button id="btn-br-reset-defaults" type="button" class="br-action-btn br-action-secondary">
+                  Reset BR Defaults
+                </button>
+              </div>
+            </section>
+          </div>
+
+          <!-- Tab 3: Online WebSocket Multiplayer -->
+          <div id="drawer-tab-mp" class="drawer-tab-panel is-hidden" role="tabpanel">
+            <section class="control-section">
+              <div class="section-header">
+                <span class="section-title">Room Connection</span>
+                <span id="mp-status-badge" class="mp-badge mp-offline">Offline</span>
+              </div>
+              <label class="mp-field">
+                <span>Your Name</span>
+                <input id="mp-player-name" type="text" maxlength="20" placeholder="Player" />
+              </label>
+              <label class="mp-field">
+                <span>Room Code</span>
+                <input id="mp-room-code" type="text" maxlength="12" placeholder="Auto (e.g. SUNN42)" />
+              </label>
+              <label class="mp-field">
+                <span>Server Address (ws / wss)</span>
+                <input id="mp-server-url" type="text" placeholder="localhost:3001 or cloud wss address" />
+              </label>
+              <div class="br-action-stack mp-btn-stack">
+                <button id="btn-mp-host" type="button" class="br-action-btn br-action-primary">
+                  Host New Room
+                </button>
+                <button id="btn-mp-join" type="button" class="br-action-btn br-action-secondary">
+                  Join Room
+                </button>
+                <button id="btn-mp-copy" type="button" class="br-action-btn br-action-secondary is-hidden">
+                  Copy Invite Link
+                </button>
+                <button id="btn-mp-leave" type="button" class="br-action-btn br-action-secondary is-hidden">
+                  Leave Room
+                </button>
+              </div>
+              <div id="mp-error-text" class="mp-error is-hidden"></div>
+            </section>
+
+            <section class="control-section control-section-last">
+              <div class="section-header">
+                <span class="section-title">Players in Room</span>
+                <span id="mp-ping-readout" class="section-readout">-- ms</span>
+              </div>
+              <div id="mp-roster-list" class="mp-roster">
+                <div class="mp-empty">Not connected to a room yet.</div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Bottom Quick-Bar -->
+      <div class="bottom-bar-wrap">
+        <div class="glass quick-bar" aria-label="Quick view controls">
+          <span class="scrubber-label" id="quick-time-readout">12:00 · Fixed Noon</span>
+
+          <button
+            id="btn-fpp-toggle"
+            class="icon-btn icon-btn-labeled"
+            type="button"
+            title="Toggle First-Person Walking Mode (P)"
+          >
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="5" r="2"></circle>
+              <path d="M9 20l2-6-2-3 4-2 2 3 3 1"></path>
+              <path d="M11 14l4 6"></path>
+            </svg>
+            <span>Walk (FPP)</span>
+          </button>
+
+          <button
+            id="btn-reset-view"
+            class="icon-btn icon-btn-labeled"
+            type="button"
+            title="Reset camera view (R)"
+          >
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+              <polyline points="3 3 3 8 8 8"></polyline>
+            </svg>
+            <span>Reset</span>
+          </button>
+        </div>
+
+        <div id="inspector-badge" class="glass inspector-badge is-empty" aria-live="polite">
+          <span class="inspector-dot" aria-hidden="true"></span>
+          <span id="inspector-name" class="inspector-name">Click any surface to inspect · Double-click to focus</span>
+          <span id="inspector-coords" class="inspector-coords"></span>
+        </div>
+      </div>
+
+      <!-- FPP Center Crosshair -->
+      <div id="crosshair" class="fpp-crosshair is-hidden" aria-hidden="true"></div>
+
+      <!-- FPP Hitmarker & Localized Damage Feedback -->
+      <div id="fpp-hitmarker" class="fpp-hitmarker" aria-hidden="true"></div>
+      <div id="fpp-damage-feed" class="fpp-damage-feed" aria-hidden="true"></div>
+
+      <!-- FPP Peripheral Motion / ADS Blur Vignette -->
+      <div id="fpp-blur-vignette" class="fpp-blur-vignette is-hidden" aria-hidden="true"></div>
+
+      <!-- FPP Sniper Scope Overlay -->
+      <div id="sniper-scope" class="sniper-scope is-hidden" aria-hidden="true">
+        <div class="scope-ring">
+          <div class="scope-line-h"></div>
+          <div class="scope-line-v"></div>
+          <div class="scope-dot"></div>
+          <div id="scope-zoom-badge" class="scope-zoom-badge is-hidden">4× · [RMB] 8×</div>
+        </div>
+      </div>
+
+      <!-- FPP Damage Vignette & Elimination Overlay -->
+      <div id="fpp-damage-vignette" class="fpp-damage-vignette" aria-hidden="true"></div>
+      <div id="fpp-death-overlay" class="fpp-death-overlay is-hidden" aria-live="assertive">
+        <div class="glass fpp-death-card">
+          <div class="fpp-death-title">ELIMINATED</div>
+          <div id="fpp-death-msg" class="fpp-death-msg">Respawning…</div>
+        </div>
+      </div>
+
+      <!-- FPP Combat Mode & Health HUD -->
+      <div id="fpp-mode-hud" class="glass fpp-mode-hud is-hidden" aria-label="FPP Combat Mode">
+        <div class="fpp-mode-pills" role="group" aria-label="Game modes">
+          <button type="button" class="fpp-mode-btn is-active" data-game-mode="practice">Practice</button>
+          <button type="button" class="fpp-mode-btn" data-game-mode="zombie">Zombie</button>
+          <button type="button" class="fpp-mode-btn" data-game-mode="ffa">Free-For-All</button>
+          <button type="button" class="fpp-mode-btn" data-game-mode="br">Battle Royale</button>
+        </div>
+        <div class="fpp-mode-status">
+          <span id="fpp-mode-readout" class="fpp-mode-readout">Target Practice · [B] Mode</span>
+          <div id="fpp-hp-wrap" class="fpp-hp-wrap is-hidden">
+            <div class="fpp-hp-track">
+              <div id="fpp-hp-fill" class="fpp-hp-fill" style="width: 100%"></div>
+            </div>
+            <span id="fpp-hp-text" class="fpp-hp-text">100 HP</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- FPP Battle Royale Event Toast -->
+      <div id="fpp-br-toast" class="glass fpp-br-toast is-hidden" aria-live="polite"></div>
+
+      <!-- FPP Dropped Weapon Pickup Prompt -->
+      <div id="fpp-pickup-prompt" class="glass fpp-pickup-prompt is-hidden" aria-live="polite"></div>
+
+      <!-- FPP Optional Loadout & Audio HUD -->
+      <div id="fpp-weapon-hud" class="glass fpp-weapon-hud is-hidden" aria-label="First-person tools">
+        <div class="fpp-slots" role="group" aria-label="Equipment slots">
+          <button type="button" class="fpp-slot is-active" data-fpp-mode="hands"><span>1</span> Hands</button>
+          <button type="button" class="fpp-slot" data-fpp-mode="rifle"><span>2</span> AK-47</button>
+          <button type="button" class="fpp-slot" data-fpp-mode="sniper"><span>3</span> AWMP</button>
+          <button type="button" class="fpp-slot" data-fpp-mode="m200"><span>4</span> M200</button>
+          <button type="button" class="fpp-slot" data-fpp-mode="m82a1"><span>5</span> M82A1</button>
+          <button type="button" class="fpp-slot" data-fpp-mode="melee"><span>6</span> Kukri</button>
+          <button type="button" class="fpp-slot" data-fpp-mode="grenade"><span>7</span> Grenade</button>
+        </div>
+        <div class="fpp-hud-meta">
+          <span id="fpp-ammo-readout" class="fpp-ammo">LMB / RMB Interact</span>
+          <div class="fpp-hud-actions">
+            <button id="btn-fpp-tuner" type="button" class="fpp-mute-btn" title="Customize Weapon Viewmodel (T)">Tune</button>
+            <button id="btn-fpp-mute" type="button" class="fpp-mute-btn" title="Toggle FPP Audio (M)">SFX On</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Weapon Viewmodel Customizer (Angle, Distortion, Size, Position) -->
+      <div id="fpp-tuner-panel" class="glass fpp-tuner-panel is-hidden" aria-label="Weapon Viewmodel Tuner">
+        <div class="fpp-tuner-header">
+          <div>
+            <div class="fpp-tuner-title">Weapon Tuner</div>
+            <div id="fpp-tuner-weapon" class="fpp-tuner-sub">M82A1 · Live Preview</div>
+          </div>
+          <button id="btn-tuner-close" type="button" class="fpp-mute-btn" title="Close Tuner (T)">✕</button>
+        </div>
+        <div class="fpp-tuner-grid">
+          <label class="fpp-tuner-row"><span>Pos X</span><input id="tune-posX" type="range" min="-0.35" max="0.35" step="0.005" /><output id="val-posX">0.00</output></label>
+          <label class="fpp-tuner-row"><span>Pos Y</span><input id="tune-posY" type="range" min="-0.35" max="0.35" step="0.005" /><output id="val-posY">0.00</output></label>
+          <label class="fpp-tuner-row"><span>Pos Z</span><input id="tune-posZ" type="range" min="-0.50" max="0.50" step="0.005" /><output id="val-posZ">0.00</output></label>
+          <label class="fpp-tuner-row"><span>Pitch (°)</span><input id="tune-rotX" type="range" min="-45" max="45" step="0.5" /><output id="val-rotX">0°</output></label>
+          <label class="fpp-tuner-row"><span>Yaw (°)</span><input id="tune-rotY" type="range" min="-45" max="45" step="0.5" /><output id="val-rotY">0°</output></label>
+          <label class="fpp-tuner-row"><span>Roll (°)</span><input id="tune-rotZ" type="range" min="-45" max="45" step="0.5" /><output id="val-rotZ">0°</output></label>
+          <label class="fpp-tuner-row"><span>Size</span><input id="tune-scale" type="range" min="0.40" max="1.80" step="0.01" /><output id="val-scale">1.00×</output></label>
+          <label class="fpp-tuner-row"><span>Hip FOV</span><input id="tune-vmFov" type="range" min="28" max="85" step="1" /><output id="val-vmFov">48°</output></label>
+          <label class="fpp-tuner-row"><span>ADS FOV</span><input id="tune-adsVmFov" type="range" min="20" max="85" step="1" /><output id="val-adsVmFov">34°</output></label>
+          <label class="fpp-tuner-row"><span>Z-Stretch</span><input id="tune-distortion" type="range" min="0.45" max="1.55" step="0.01" /><output id="val-distortion">1.00×</output></label>
+        </div>
+        <div id="melee-tuner-section" class="fpp-tuner-melee is-hidden">
+          <div class="fpp-tuner-divider">Melee LMB (Light Slash)</div>
+          <div class="fpp-tuner-grid">
+            <label class="fpp-tuner-row"><span>LMB Pos X</span><input id="tune-lmbPosX" type="range" min="-0.80" max="0.80" step="0.01" /><output id="val-lmbPosX">-0.34</output></label>
+            <label class="fpp-tuner-row"><span>LMB Pos Y</span><input id="tune-lmbPosY" type="range" min="-0.50" max="0.50" step="0.01" /><output id="val-lmbPosY">-0.08</output></label>
+            <label class="fpp-tuner-row"><span>LMB Pos Z</span><input id="tune-lmbPosZ" type="range" min="-0.50" max="0.30" step="0.01" /><output id="val-lmbPosZ">-0.16</output></label>
+            <label class="fpp-tuner-row"><span>LMB Pitch</span><input id="tune-lmbRotX" type="range" min="-1.50" max="1.50" step="0.02" /><output id="val-lmbRotX">-0.35</output></label>
+            <label class="fpp-tuner-row"><span>LMB Yaw</span><input id="tune-lmbRotY" type="range" min="-2.00" max="2.00" step="0.02" /><output id="val-lmbRotY">0.85</output></label>
+            <label class="fpp-tuner-row"><span>LMB Roll</span><input id="tune-lmbRotZ" type="range" min="-2.00" max="2.00" step="0.02" /><output id="val-lmbRotZ">0.95</output></label>
+            <label class="fpp-tuner-row"><span>LMB Time</span><input id="tune-lmbDuration" type="range" min="0.15" max="0.80" step="0.01" /><output id="val-lmbDuration">0.34s</output></label>
+          </div>
+          <div class="fpp-tuner-divider">Melee RMB (Heavy Cleave)</div>
+          <div class="fpp-tuner-grid">
+            <label class="fpp-tuner-row"><span>Wind X</span><input id="tune-rmbWindPosX" type="range" min="-0.90" max="0.40" step="0.01" /><output id="val-rmbWindPosX">-0.62</output></label>
+            <label class="fpp-tuner-row"><span>Wind Y</span><input id="tune-rmbWindPosY" type="range" min="-0.30" max="0.50" step="0.01" /><output id="val-rmbWindPosY">0.08</output></label>
+            <label class="fpp-tuner-row"><span>Wind Z</span><input id="tune-rmbWindPosZ" type="range" min="-0.30" max="0.40" step="0.01" /><output id="val-rmbWindPosZ">0.10</output></label>
+            <label class="fpp-tuner-row"><span>Wind Pitch</span><input id="tune-rmbWindRotX" type="range" min="-1.50" max="1.50" step="0.02" /><output id="val-rmbWindRotX">-0.32</output></label>
+            <label class="fpp-tuner-row"><span>Wind Yaw</span><input id="tune-rmbWindRotY" type="range" min="-2.00" max="2.00" step="0.02" /><output id="val-rmbWindRotY">1.15</output></label>
+            <label class="fpp-tuner-row"><span>Wind Roll</span><input id="tune-rmbWindRotZ" type="range" min="-2.00" max="2.00" step="0.02" /><output id="val-rmbWindRotZ">1.35</output></label>
+            <label class="fpp-tuner-row"><span>Chop X</span><input id="tune-rmbChopPosX" type="range" min="-0.40" max="0.90" step="0.01" /><output id="val-rmbChopPosX">0.38</output></label>
+            <label class="fpp-tuner-row"><span>Chop Y</span><input id="tune-rmbChopPosY" type="range" min="-0.50" max="0.40" step="0.01" /><output id="val-rmbChopPosY">-0.10</output></label>
+            <label class="fpp-tuner-row"><span>Chop Z</span><input id="tune-rmbChopPosZ" type="range" min="-0.50" max="0.30" step="0.01" /><output id="val-rmbChopPosZ">-0.18</output></label>
+            <label class="fpp-tuner-row"><span>Chop Pitch</span><input id="tune-rmbChopRotX" type="range" min="-1.50" max="1.50" step="0.02" /><output id="val-rmbChopRotX">-0.55</output></label>
+            <label class="fpp-tuner-row"><span>Chop Yaw</span><input id="tune-rmbChopRotY" type="range" min="-2.00" max="2.00" step="0.02" /><output id="val-rmbChopRotY">-1.25</output></label>
+            <label class="fpp-tuner-row"><span>Chop Roll</span><input id="tune-rmbChopRotZ" type="range" min="-2.00" max="2.00" step="0.02" /><output id="val-rmbChopRotZ">-1.30</output></label>
+            <label class="fpp-tuner-row"><span>RMB Time</span><input id="tune-rmbDuration" type="range" min="0.30" max="1.40" step="0.01" /><output id="val-rmbDuration">0.78s</output></label>
+          </div>
+          <label class="fpp-tuner-check">
+            <input id="tune-meleeSnapRot" type="checkbox" />
+            <span>Snap rotation (no lerp lag)</span>
+          </label>
+          <div class="fpp-tuner-preview">
+            <button id="btn-tuner-test-lmb" type="button" class="fpp-mute-btn">Test LMB</button>
+            <button id="btn-tuner-test-rmb" type="button" class="fpp-mute-btn">Test RMB</button>
+          </div>
+        </div>
+        <div class="fpp-tuner-footer">
+          <button id="btn-tuner-reset" type="button" class="fpp-mute-btn">Reset</button>
+          <button id="btn-tuner-copy" type="button" class="fpp-mute-btn">Copy Values</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
