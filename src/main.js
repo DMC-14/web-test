@@ -1129,23 +1129,40 @@ if (lookZone) {
   lookZone.addEventListener('pointercancel', endLook);
 }
 
-// Mobile Action Buttons
+// Mobile Action Buttons (FIRE also acts as a drag-to-aim joystick while held)
 const mBtnFire = document.getElementById('m-btn-fire');
 if (mBtnFire) {
+  let firePointerId = null;
+  let lastFirePos = { x: 0, y: 0 };
+
   mBtnFire.addEventListener('pointerdown', (e) => {
+    if (firePointerId !== null) return;
     e.preventDefault();
     e.stopPropagation();
+    firePointerId = e.pointerId;
+    mBtnFire.setPointerCapture?.(e.pointerId);
+    lastFirePos = { x: e.clientX, y: e.clientY };
     mBtnFire.classList.add('is-active');
     fppController.setMobileFire(true);
   });
-  const stopFire = (e) => {
+  mBtnFire.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== firePointerId) return;
     e.preventDefault();
+    e.stopPropagation();
+    const dx = e.clientX - lastFirePos.x;
+    const dy = e.clientY - lastFirePos.y;
+    lastFirePos = { x: e.clientX, y: e.clientY };
+    fppController.applyMobileLook(dx, dy);
+  });
+  const stopFire = (e) => {
+    if (e.pointerId !== firePointerId) return;
+    e.preventDefault();
+    firePointerId = null;
     mBtnFire.classList.remove('is-active');
     fppController.setMobileFire(false);
   };
   mBtnFire.addEventListener('pointerup', stopFire);
   mBtnFire.addEventListener('pointercancel', stopFire);
-  mBtnFire.addEventListener('pointerleave', stopFire);
 }
 
 document.getElementById('m-btn-ads')?.addEventListener('pointerdown', (e) => {
