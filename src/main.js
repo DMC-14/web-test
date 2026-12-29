@@ -708,6 +708,22 @@ mpLeaveBtn?.addEventListener('click', () => {
   showBrToast('Left online room.', 2.5);
 });
 
+// Auto-join room when opening an invite link (?room=CODE)
+const inviteRoomParam = new URLSearchParams(window.location.search).get('room');
+if (inviteRoomParam) {
+  const inviteCode = inviteRoomParam.trim().toUpperCase();
+  if (mpRoomInput) mpRoomInput.value = inviteCode;
+  setTimeout(() => {
+    mpClient.connect({
+      name: mpNameInput?.value || mpClient.playerName,
+      serverUrl: mpServerInput?.value || mpClient.serverUrl,
+      roomCode: inviteCode,
+      mode: targetNPCs.gameMode,
+    });
+    showBrToast(`Joining room ${inviteCode}...`, 3.0);
+  }, 400);
+}
+
 const fppController = new FirstPersonController(camera, renderer.domElement, {
   getCollisionRoot: () => campusRoot,
   getGroundMeshes: () => campusGroundMeshes,
