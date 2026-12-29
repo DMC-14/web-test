@@ -159,6 +159,7 @@ wss.on('connection', (ws) => {
           code,
           hostId: meta.id,
           mode: typeof msg.mode === 'string' ? msg.mode : 'ffa',
+          env: msg.env && typeof msg.env === 'object' ? msg.env : null,
           clients: new Map(),
         };
         rooms.set(code, room);
@@ -180,6 +181,7 @@ wss.on('connection', (ws) => {
         room: code,
         hostId: room.hostId,
         mode: room.mode,
+        env: room.env,
         roster: getRoomRoster(room),
       });
 
@@ -304,6 +306,12 @@ wss.on('connection', (ws) => {
     if (msg.type === 'mode' && room.hostId === meta.id) {
       room.mode = String(msg.mode || 'ffa');
       broadcast(room, { type: 'mode', mode: room.mode, by: meta.name }, meta.id);
+      return;
+    }
+
+    if (msg.type === 'env' && room.hostId === meta.id && msg.env && typeof msg.env === 'object') {
+      room.env = msg.env;
+      broadcast(room, { type: 'env', env: room.env, by: meta.name }, meta.id);
     }
   });
 

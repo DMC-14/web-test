@@ -608,10 +608,104 @@ const mpRosterList = document.getElementById('mp-roster-list');
 let lastMpAttacker = null;
 let wasLocalDead = false;
 
+function getEnvironmentSnapshot() {
+  const num = (id, fallback) => {
+    const el = document.getElementById(id);
+    const v = el ? parseFloat(el.value) : NaN;
+    return Number.isFinite(v) ? v : fallback;
+  };
+  const checked = (id, fallback) => {
+    const el = document.getElementById(id);
+    return el ? Boolean(el.checked) : fallback;
+  };
+  return {
+    sunAzimuth: num('slider-sun-azimuth', skySystem.getSunAzimuth?.() ?? 0),
+    sunElevation: num('slider-sun-elevation', skySystem.getSunElevation?.() ?? 45),
+    cloudCover: num('slider-clouds', 0.45),
+    fogDensity: num('slider-fog', 0.0012),
+    exposure: num('slider-exposure', 1.0),
+    foliageAmount: num('slider-foliage-amount', 1.0),
+    grassVisible: checked('toggle-grass', true),
+    grassDensity: num('slider-grass-density', 0.68),
+    grassFullness: num('slider-grass-fullness', 1.0),
+    windStrength: num('slider-wind-strength', 2.0),
+    windTurbulence: num('slider-wind-turbulence', 0.4),
+  };
+}
+
+let applyingRemoteEnv = false;
+function applyEnvironmentSnapshot(env) {
+  if (!env || typeof env !== 'object') return;
+  applyingRemoteEnv = true;
+  try {
+    const setSlider = (id, valId, val, fmt) => {
+      if (!Number.isFinite(val)) return;
+      const el = document.getElementById(id);
+      if (el) el.value = String(val);
+      const valEl = valId ? document.getElementById(valId) : null;
+      if (valEl && fmt) valEl.textContent = fmt(val);
+    };
+
+    if (Number.isFinite(env.sunAzimuth)) {
+      skySystem.setSunAzimuth?.(env.sunAzimuth);
+      setSlider('slider-sun-azimuth', 'val-sun-azimuth', env.sunAzimuth, (v) => `${Math.round(v)}°`);
+    }
+    if (Number.isFinite(env.sunElevation)) {
+      skySystem.setSunElevation?.(env.sunElevation);
+      setSlider('slider-sun-elevation', 'val-sun-elevation', env.sunElevation, (v) => `${Math.round(v)}°`);
+    }
+    if (Number.isFinite(env.cloudCover)) {
+      skySystem.setCloudCover?.(env.cloudCover);
+      setSlider('slider-clouds', 'val-clouds', env.cloudCover, (v) => v.toFixed(2));
+    }
+    if (Number.isFinite(env.fogDensity)) {
+      skySystem.setFogDensity?.(env.fogDensity);
+      setSlider('slider-fog', 'val-fog', env.fogDensity, (v) => v.toFixed(4));
+    }
+    if (Number.isFinite(env.exposure)) {
+      skySystem.setExposure?.(env.exposure);
+      setSlider('slider-exposure', 'val-exposure', env.exposure, (v) => v.toFixed(2));
+    }
+    if (Number.isFinite(env.foliageAmount)) {
+      narraForest?.setFoliageAmount?.(env.foliageAmount);
+      setSlider('slider-foliage-amount', 'val-foliage-amount', env.foliageAmount, (v) => `${Math.round(v * 100)}%`);
+    }
+    if (typeof env.grassVisible === 'boolean') {
+      const grassEl = document.getElementById('toggle-grass');
+      if (grassEl) grassEl.checked = env.grassVisible;
+      grassField?.setVisible?.(env.grassVisible);
+    }
+    if (Number.isFinite(env.grassDensity)) {
+      grassField?.setDensityRatio?.(env.grassDensity);
+      setSlider('slider-grass-density', 'val-grass-density', env.grassDensity, (v) => `${Math.round(v * 100)}%`);
+    }
+    if (Number.isFinite(env.grassFullness)) {
+      grassField?.setWidthScale?.(env.grassFullness);
+      setSlider('slider-grass-fullness', 'val-grass-fullness', env.grassFullness, (v) => `${v.toFixed(1)}×`);
+    }
+    if (Number.isFinite(env.windStrength) || Number.isFinite(env.windTurbulence)) {
+      const wStr = Number.isFinite(env.windStrength) ? env.windStrength : 2.0;
+      const wTurb = Number.isFinite(env.windTurbulence) ? env.windTurbulence : 0.4;
+      skySystem.setWindSpeed?.(wStr);
+      narraForest?.setWind?.(wStr, wTurb);
+      grassField?.setWind?.(wStr, wTurb);
+      setSlider('slider-wind-strength', 'val-wind-strength', wStr, (v) => v.toFixed(2));
+      setSlider('slider-wind-turbulence', 'val-wind-turbulence', wTurb, (v) => v.toFixed(2));
+    }
+  } finally {
+    applyingRemoteEnv = false;
+  }
+}
+
 const mpClient = new MultiplayerClient({
   scene,
   getViewmodel: () => fppController.viewmodel,
   getBallisticsFX: () => ballisticsFX,
+  getAudio: () => fppController.audio,
+  onEnvSync: (env) => {
+    applyEnvironmentSnapshot(env);
+    showBrToast('Synced environment to host preset.', 2.4);
+  },
   onIncomingHit: (msg) => {
     lastMpAttacker = msg;
     fppController.takeDamage(
@@ -680,8 +774,36 @@ mpHostBtn?.addEventListener('click', () => {
     serverUrl: mpServerInput?.value,
     roomCode: newCode,
     mode: targetNPCs.gameMode,
+    env: getEnvironmentSnapshot(),
   });
 });
+
+// Broadcast host environment slider/toggle changes to all players in the room
+let envBroadcastTimer = null;
+const broadcastHostEnv = () => {
+  if (applyingRemoteEnv || !mpClient.connected || !mpClient.isHost) return;
+  clearTimeout(envBroadcastTimer);
+  envBroadcastTimer = setTimeout(() => {
+    mpClient.sendEnv(getEnvironmentSnapshot());
+  }, 80);
+};
+for (const id of [
+  'slider-sun-azimuth',
+  'slider-sun-elevation',
+  'slider-clouds',
+  'slider-fog',
+  'slider-exposure',
+  'slider-foliage-amount',
+  'toggle-grass',
+  'slider-grass-density',
+  'slider-grass-fullness',
+  'slider-wind-strength',
+  'slider-wind-turbulence',
+]) {
+  const el = document.getElementById(id);
+  el?.addEventListener('input', broadcastHostEnv);
+  el?.addEventListener('change', broadcastHostEnv);
+}
 
 mpJoinBtn?.addEventListener('click', () => {
   const code = (mpRoomInput?.value || '').trim().toUpperCase();

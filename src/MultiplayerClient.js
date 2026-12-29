@@ -83,14 +83,68 @@ function createNameTagSprite(name) {
   return { sprite, draw, texture, mat };
 }
 
+const PEER_ACCENT_COLORS = [
+  0x3b82f6, // blue
+  0xf59e0b, // amber
+  0x10b981, // emerald
+  0xef4444, // coral red
+  0x06b6d4, // cyan
+  0xa855f7, // violet
+];
+
+function getAccentColorForId(id) {
+  const s = String(id || '0');
+  let hash = 0;
+  for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) | 0;
+  return PEER_ACCENT_COLORS[Math.abs(hash) % PEER_ACCENT_COLORS.length];
+}
+
+function createMuzzleFlashGroup() {
+  const flashGroup = new THREE.Group();
+  flashGroup.visible = false;
+
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xfff6d1,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const outerMat = new THREE.MeshBasicMaterial({
+    color: 0xff9b2f,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), coreMat);
+  const flareH = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.14), outerMat);
+  const flareV = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.46), outerMat);
+  const flareD = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.36), outerMat);
+  flareD.rotation.y = Math.PI * 0.5;
+  flareD.rotation.z = Math.PI * 0.25;
+
+  const light = new THREE.PointLight(0xffb347, 0, 9, 2);
+  light.position.set(0, 0, -0.1);
+
+  flashGroup.add(core, flareH, flareV, flareD, light);
+  flashGroup.userData = { coreMat, outerMat, light };
+  return flashGroup;
+}
+
 export class MultiplayerClient {
-  constructor({ scene, getViewmodel, getBallisticsFX, onIncomingHit, onStatusChange, onKillFeed }) {
+  constructor({ scene, getViewmodel, getBallisticsFX, getAudio, onIncomingHit, onStatusChange, onKillFeed, onEnvSync }) {
     this.scene = scene;
     this.getViewmodel = getViewmodel;
     this.getBallisticsFX = getBallisticsFX;
+    this.getAudio = getAudio;
     this.onIncomingHit = onIncomingHit;
     this.onStatusChange = onStatusChange;
     this.onKillFeed = onKillFeed;
+    this.onEnvSync = onEnvSync;
 
     const prefs = loadPrefs();
     this.playerName = prefs.name || `Player-${Math.floor(100 + Math.random() * 899)}`;
@@ -117,11 +171,17 @@ export class MultiplayerClient {
     this._peerGroup.name = 'MultiplayerPeers';
     this.scene.add(this._peerGroup);
 
-    // Shared materials for remote player avatars
-    this._matBody = new THREE.MeshLambertMaterial({ color: 0x2563eb });
-    this._matVest = new THREE.MeshLambertMaterial({ color: 0x1e293b });
-    this._matHead = new THREE.MeshLambertMaterial({ color: 0xf1c7a4 });
-    this._matLegs = new THREE.MeshLambertMaterial({ color: 0x334155 });
+    // Shared tactical operator materials (balanced roughness + gentle emissive floor so figures read well in shadows)
+    this._matUniform = new THREE.MeshStandardMaterial({ color: 0x3f4c5d, roughness: 0.82, metalness: 0.08, emissive: 0x10161e, emissiveIntensity: 0.28 });
+    this._matPants = new THREE.MeshStandardMaterial({ color: 0x363e48, roughness: 0.88, metalness: 0.05, emissive: 0x0d1015, emissiveIntensity: 0.22 });
+    this._matVest = new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.72, metalness: 0.16, emissive: 0x0b0e12, emissiveIntensity: 0.22 });
+    this._matPouches = new THREE.MeshStandardMaterial({ color: 0x4b5544, roughness: 0.85, metalness: 0.05, emissive: 0x121610, emissiveIntensity: 0.18 });
+    this._matBoots = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.78, metalness: 0.12 });
+    this._matGloves = new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.75, metalness: 0.1 });
+    this._matSkin = new THREE.MeshStandardMaterial({ color: 0xe6b896, roughness: 0.7, metalness: 0.02, emissive: 0x281a12, emissiveIntensity: 0.14 });
+    this._matHelmet = new THREE.MeshStandardMaterial({ color: 0x34404d, roughness: 0.58, metalness: 0.25, emissive: 0x0f151b, emissiveIntensity: 0.24 });
+    this._matVisor = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18, metalness: 0.82, emissive: 0x1e3a5f, emissiveIntensity: 0.35 });
+    this._matHeadset = new THREE.MeshStandardMaterial({ color: 0x1f242b, roughness: 0.65, metalness: 0.25 });
   }
 
   get isHost() {
@@ -149,7 +209,7 @@ export class MultiplayerClient {
     savePrefs({ name: this.playerName, serverUrl: this.serverUrl, roomCode: this.roomCode });
   }
 
-  connect({ roomCode, name, serverUrl, mode = 'ffa' } = {}) {
+  connect({ roomCode, name, serverUrl, mode = 'ffa', env = null } = {}) {
     this.setPrefs({ name, serverUrl, roomCode: roomCode || this.roomCode || this.generateRoomCode() });
     this.disconnect(true);
 
@@ -177,6 +237,7 @@ export class MultiplayerClient {
         room: this.roomCode,
         name: this.playerName,
         mode,
+        env,
       });
       this._send({ type: 'ping', t: performance.now() });
       this._emitStatus();
@@ -277,7 +338,17 @@ export class MultiplayerClient {
       const url = new URL(window.location.href);
       url.searchParams.set('room', this.roomCode);
       window.history.replaceState({}, '', url.toString());
+      if (msg.env && !this.isHost) {
+        this.onEnvSync?.(msg.env);
+      }
       this._emitStatus();
+      return;
+    }
+
+    if (msg.type === 'env') {
+      if (msg.env && !this.isHost) {
+        this.onEnvSync?.(msg.env);
+      }
       return;
     }
 
@@ -326,11 +397,43 @@ export class MultiplayerClient {
     }
 
     if (msg.type === 'shot') {
+      const weapon = msg.weapon || 'rifle';
+      const isSniperClass = weapon === 'sniper' || weapon === 'm200' || weapon === 'm82a1';
       const fx = this.getBallisticsFX?.();
       if (fx && Array.isArray(msg.origin) && Array.isArray(msg.end)) {
         const start = new THREE.Vector3(msg.origin[0], msg.origin[1], msg.origin[2]);
         const end = new THREE.Vector3(msg.end[0], msg.end[1], msg.end[2]);
-        fx.spawnTracer?.(start, end, msg.weapon === 'm82a1' ? 0xfbbf24 : 0x38bdf8);
+        fx.spawnShot?.({
+          start,
+          end,
+          normal: null,
+          hitWorld: false,
+          hitNpc: false,
+          weaponMode: isSniperClass ? 'sniper' : 'rifle',
+        });
+      }
+
+      // Play shooter's weapon audio on remote clients
+      const audio = this.getAudio?.();
+      if (audio?.playShot) {
+        audio.playShot(weapon);
+      }
+
+      // Trigger muzzle flash & recoil kick on remote player model
+      const peer = this._peers.get(msg.id);
+      if (peer) {
+        const isSuppressed = weapon === 'm200';
+        const isHeavy = weapon === 'm82a1';
+        peer.flashTimer = isHeavy ? 0.095 : isSuppressed ? 0.045 : 0.07;
+        peer.recoilKick = isHeavy ? 0.14 : isSniperClass ? 0.1 : 0.06;
+        const flashScale = isHeavy ? 1.55 : isSuppressed ? 0.42 : isSniperClass ? 1.15 : 0.85;
+        peer.muzzleFlash.scale.setScalar(flashScale);
+        peer.muzzleFlash.rotation.z = Math.random() * Math.PI;
+        peer.muzzleFlash.visible = true;
+        const { coreMat, outerMat, light } = peer.muzzleFlash.userData;
+        if (coreMat) coreMat.opacity = isSuppressed ? 0.45 : 0.96;
+        if (outerMat) outerMat.opacity = isSuppressed ? 0.28 : 0.88;
+        if (light) light.intensity = isHeavy ? 4.2 : isSuppressed ? 0.6 : 2.6;
       }
       return;
     }
@@ -377,39 +480,138 @@ export class MultiplayerClient {
       return peer;
     }
 
+    const accentHex = getAccentColorForId(id);
+    const matAccent = new THREE.MeshStandardMaterial({
+      color: accentHex,
+      roughness: 0.45,
+      metalness: 0.2,
+      emissive: accentHex,
+      emissiveIntensity: 0.25,
+    });
+
     const group = new THREE.Group();
     group.name = `RemotePlayer_${id}`;
 
-    // Ground-anchored body (camera eye pos sits at ~1.62m above feet)
+    // Ground-anchored tactical operator body (camera eye pos sits at ~1.62m above feet)
     const bodyRoot = new THREE.Group();
-    const legGeo = new THREE.BoxGeometry(0.18, 0.72, 0.18);
-    const leftLeg = new THREE.Mesh(legGeo, this._matLegs);
-    leftLeg.position.set(-0.11, 0.36, 0);
-    const rightLeg = new THREE.Mesh(legGeo, this._matLegs);
-    rightLeg.position.set(0.11, 0.36, 0);
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.24), this._matBody);
-    torso.position.set(0, 1.03, 0);
-    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.42, 0.27), this._matVest);
-    vest.position.set(0, 1.05, 0);
+    // Articulated Legs (pivot at hip height y = 0.78)
+    const leftLegPivot = new THREE.Group();
+    leftLegPivot.position.set(-0.115, 0.78, 0);
+    const leftThigh = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.42, 0.19), this._matPants);
+    leftThigh.position.set(0, -0.21, 0);
+    const leftKnee = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.05), this._matBoots);
+    leftKnee.position.set(0, -0.39, -0.09);
+    const leftShin = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.26, 0.17), this._matPants);
+    leftShin.position.set(0, -0.52, 0);
+    const leftBoot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.24), this._matBoots);
+    leftBoot.position.set(0, -0.715, -0.03);
+    leftLegPivot.add(leftThigh, leftKnee, leftShin, leftBoot);
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), this._matHead);
-    head.position.set(0, 1.54, 0);
+    const rightLegPivot = new THREE.Group();
+    rightLegPivot.position.set(0.115, 0.78, 0);
+    const rightThigh = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.42, 0.19), this._matPants);
+    rightThigh.position.set(0, -0.21, 0);
+    const rightKnee = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.11, 0.05), this._matBoots);
+    rightKnee.position.set(0, -0.39, -0.09);
+    const rightShin = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.26, 0.17), this._matPants);
+    rightShin.position.set(0, -0.52, 0);
+    const rightBoot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.24), this._matBoots);
+    rightBoot.position.set(0, -0.715, -0.03);
+    rightLegPivot.add(rightThigh, rightKnee, rightShin, rightBoot);
+
+    // Waist / Utility Belt
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.09, 0.26), this._matBoots);
+    belt.position.set(0, 0.80, 0);
+    const beltPouchL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.11, 0.08), this._matPouches);
+    beltPouchL.position.set(-0.22, 0.80, -0.08);
+    const beltPouchR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.11, 0.08), this._matPouches);
+    beltPouchR.position.set(0.22, 0.80, -0.08);
+
+    // Torso & Tactical Plate Carrier Vest
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.56, 0.24), this._matUniform);
+    torso.position.set(0, 1.11, 0);
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.29), this._matVest);
+    vest.position.set(0, 1.12, 0);
+    const vestStripe = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.045, 0.30), matAccent);
+    vestStripe.position.set(0, 1.24, 0);
+    const magPouch1 = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.14, 0.06), this._matPouches);
+    magPouch1.position.set(-0.11, 1.04, -0.155);
+    const magPouch2 = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.14, 0.06), this._matPouches);
+    magPouch2.position.set(0, 1.04, -0.155);
+    const magPouch3 = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.14, 0.06), this._matPouches);
+    magPouch3.position.set(0.11, 1.04, -0.155);
+    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.12), this._matPouches);
+    backpack.position.set(0, 1.14, 0.18);
+
+    // Shoulders & Arms oriented forward to grip the weapon
+    const leftShoulder = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.18), matAccent);
+    leftShoulder.position.set(-0.29, 1.32, 0);
+    const rightShoulder = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.18), matAccent);
+    rightShoulder.position.set(0.29, 1.32, 0);
+
+    const rightUpperArm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.30), this._matUniform);
+    rightUpperArm.position.set(0.27, 1.23, -0.14);
+    rightUpperArm.rotation.x = 0.22;
+    const rightHand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.10), this._matGloves);
+    rightHand.position.set(0.24, 1.19, -0.30);
+
+    const leftUpperArm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.36), this._matUniform);
+    leftUpperArm.position.set(-0.12, 1.21, -0.22);
+    leftUpperArm.rotation.y = -0.58;
+    leftUpperArm.rotation.x = 0.16;
+    const leftHand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.10), this._matGloves);
+    leftHand.position.set(0.14, 1.18, -0.44);
+
+    // Neck & Head with Tactical Helmet, Visor & Headset
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.1, 8), this._matSkin);
+    neck.position.set(0, 1.41, 0);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.26, 0.25), this._matSkin);
+    head.position.set(0, 1.56, 0);
+
+    const helmetDome = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.16, 0.29), this._matHelmet);
+    helmetDome.position.set(0, 1.66, 0.005);
+    const helmetRim = new THREE.Mesh(new THREE.BoxGeometry(0.305, 0.04, 0.31), matAccent);
+    helmetRim.position.set(0, 1.60, 0);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.085, 0.04), this._matVisor);
+    visor.position.set(0, 1.57, -0.13);
+    const earL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.11, 0.09), this._matHeadset);
+    earL.position.set(-0.15, 1.56, 0.01);
+    const earR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.11, 0.09), this._matHeadset);
+    earR.position.set(0.15, 1.56, 0.01);
+
+    // Hitbox tagging
     head.userData = { peerId: id, isHead: true };
-
+    helmetDome.userData = { peerId: id, isHead: true };
+    helmetRim.userData = { peerId: id, isHead: true };
+    visor.userData = { peerId: id, isHead: true };
     torso.userData = { peerId: id, isHead: false };
     vest.userData = { peerId: id, isHead: false };
-    leftLeg.userData = { peerId: id, isHead: false };
-    rightLeg.userData = { peerId: id, isHead: false };
+    leftThigh.userData = { peerId: id, isHead: false };
+    rightThigh.userData = { peerId: id, isHead: false };
+    leftShin.userData = { peerId: id, isHead: false };
+    rightShin.userData = { peerId: id, isHead: false };
 
+    // Weapon mount + dedicated muzzle flash
     const weaponMount = new THREE.Group();
-    weaponMount.position.set(0.24, 1.18, -0.32);
+    weaponMount.position.set(0.20, 1.19, -0.34);
 
-    bodyRoot.add(leftLeg, rightLeg, torso, vest, head, weaponMount);
+    const muzzleFlash = createMuzzleFlashGroup();
+    muzzleFlash.position.set(0.20, 1.22, -0.96);
+
+    bodyRoot.add(
+      leftLegPivot, rightLegPivot,
+      belt, beltPouchL, beltPouchR,
+      torso, vest, vestStripe, magPouch1, magPouch2, magPouch3, backpack,
+      leftShoulder, rightShoulder, rightUpperArm, rightHand, leftUpperArm, leftHand,
+      neck, head, helmetDome, helmetRim, visor, earL, earR,
+      weaponMount, muzzleFlash
+    );
     group.add(bodyRoot);
 
     const nameTag = createNameTagSprite(name);
-    nameTag.sprite.position.set(0, 2.02, 0);
+    nameTag.sprite.position.set(0, 2.08, 0);
     group.add(nameTag.sprite);
 
     this._peerGroup.add(group);
@@ -425,10 +627,17 @@ export class MultiplayerClient {
       targetPos: new THREE.Vector3(),
       targetYaw: 0,
       targetPitch: 0,
+      walkPhase: 0,
+      flashTimer: 0,
+      recoilKick: 0,
       group,
       bodyRoot,
+      leftLegPivot,
+      rightLegPivot,
       weaponMount,
-      hitMeshes: [head, torso, vest, leftLeg, rightLeg],
+      muzzleFlash,
+      matAccent,
+      hitMeshes: [head, helmetDome, helmetRim, visor, torso, vest, leftThigh, rightThigh, leftShin, rightShin],
       nameTag,
     };
     this._peers.set(id, peer);
@@ -453,6 +662,7 @@ export class MultiplayerClient {
     this._peerGroup.remove(peer.group);
     peer.nameTag.texture.dispose();
     peer.nameTag.mat.dispose();
+    peer.matAccent?.dispose?.();
     this._peers.delete(id);
   }
 
@@ -524,17 +734,64 @@ export class MultiplayerClient {
     this._send({ type: 'respawn' });
   }
 
+  sendEnv(env) {
+    if (!this.connected || !this.isHost || !env) return;
+    this._send({ type: 'env', env });
+  }
+
   update(dt, localState) {
     // Smoothly interpolate all remote players
     const lerpAlpha = 1 - Math.exp(-14 * dt);
+    const safeDt = Math.min(Math.max(dt || 0.016, 0.001), 0.1);
     for (const peer of this._peers.values()) {
       if (!peer.alive || !peer.hasInitialPos) continue;
       // Camera Y sits ~1.62m above ground; drop body so feet plant cleanly on campus floor
       const footY = peer.targetPos.y - (peer.crouch ? 1.15 : 1.62);
       this._tmpVec.set(peer.targetPos.x, footY, peer.targetPos.z);
+
+      const moveDx = this._tmpVec.x - peer.group.position.x;
+      const moveDz = this._tmpVec.z - peer.group.position.z;
+      const horizSpeed = Math.hypot(moveDx, moveDz) / safeDt;
+
       peer.group.position.lerp(this._tmpVec, lerpAlpha);
       peer.group.rotation.y = peer.targetYaw;
       peer.bodyRoot.scale.y = THREE.MathUtils.lerp(peer.bodyRoot.scale.y, peer.crouch ? 0.72 : 1.0, lerpAlpha);
+
+      // Leg stride swing when moving
+      if (horizSpeed > 0.35) {
+        peer.walkPhase += safeDt * Math.min(13, 5.5 + horizSpeed * 1.1);
+        const swing = Math.sin(peer.walkPhase) * Math.min(0.55, horizSpeed * 0.085);
+        peer.leftLegPivot.rotation.x = swing;
+        peer.rightLegPivot.rotation.x = -swing;
+      } else {
+        peer.leftLegPivot.rotation.x = THREE.MathUtils.lerp(peer.leftLegPivot.rotation.x, 0, lerpAlpha);
+        peer.rightLegPivot.rotation.x = THREE.MathUtils.lerp(peer.rightLegPivot.rotation.x, 0, lerpAlpha);
+      }
+
+      // Remote weapon recoil recovery
+      if (peer.recoilKick > 0.001) {
+        peer.recoilKick = THREE.MathUtils.lerp(peer.recoilKick, 0, 1 - Math.exp(-18 * safeDt));
+        peer.weaponMount.position.z = -0.34 + peer.recoilKick * 0.55;
+        peer.weaponMount.rotation.x = peer.recoilKick * 1.35;
+      } else {
+        peer.weaponMount.position.z = -0.34;
+        peer.weaponMount.rotation.x = 0;
+      }
+
+      // Remote muzzle flash decay
+      if (peer.flashTimer > 0) {
+        peer.flashTimer -= safeDt;
+        const { coreMat, outerMat, light } = peer.muzzleFlash.userData;
+        if (peer.flashTimer <= 0) {
+          peer.muzzleFlash.visible = false;
+          if (light) light.intensity = 0;
+        } else {
+          const fade = Math.max(0, peer.flashTimer / 0.08);
+          if (coreMat) coreMat.opacity = Math.min(1, fade * 1.15);
+          if (outerMat) outerMat.opacity = Math.min(1, fade * 0.95);
+          if (light) light.intensity *= 0.72;
+        }
+      }
     }
 
     if (!this.connected) return;
