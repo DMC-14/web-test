@@ -891,6 +891,12 @@ if (inviteRoomParam) {
   }, 400);
 }
 
+// Mobile / Touch Device Detection (declared before fppController so onModeChange can always read it)
+const isMobileDevice =
+  Boolean(window.matchMedia?.('(pointer: coarse)')?.matches) ||
+  (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) <= 900);
+document.body.classList.toggle('is-mobile', isMobileDevice);
+
 const fppController = new FirstPersonController(camera, renderer.domElement, {
   getCollisionRoot: () => campusRoot,
   getGroundMeshes: () => campusGroundMeshes,
@@ -999,12 +1005,6 @@ const fppController = new FirstPersonController(camera, renderer.domElement, {
     }
   },
 });
-
-// Mobile / Touch Device Detection & Compact Touch Controls
-const isMobileDevice =
-  window.matchMedia?.('(pointer: coarse)')?.matches ||
-  (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && window.innerWidth <= 1024);
-document.body.classList.toggle('is-mobile', isMobileDevice);
 
 const mBtnPickup = document.getElementById('m-btn-pickup');
 const origOnPickupPrompt = fppController.onPickupPrompt;

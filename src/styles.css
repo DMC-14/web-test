@@ -1685,7 +1685,7 @@ body.is-mobile .controls-wrapper {
   top: max(10px, env(safe-area-inset-top, 0px));
   right: max(10px, env(safe-area-inset-right, 0px));
   z-index: 60;
-  pointer-events: auto;
+  pointer-events: none !important;
 }
 
 body.is-mobile .controls-drawer {
@@ -1695,6 +1695,11 @@ body.is-mobile .controls-drawer {
   background: rgba(15, 23, 42, 0.94);
   backdrop-filter: none;
   pointer-events: auto;
+}
+
+body.is-mobile .controls-drawer.is-collapsed {
+  display: none !important;
+  pointer-events: none !important;
 }
 
 body.is-mobile .fpp-mode-hud {

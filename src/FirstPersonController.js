@@ -1708,15 +1708,19 @@ export class FirstPersonController {
       this._primaryDown = false;
       return;
     }
+    this.audio.unlock();
     if (this.viewmodel.mode === 'grenade') {
       if (down) {
-        this._holdingGrenade = true;
-        this.viewmodel.isHoldingGrenade = true;
-        this.audio?.playGrenadePin?.();
+        this._holdingGrenade = this.viewmodel.startGrenadeHold(this.audio);
+        this._emitHudUpdate(true);
       } else if (this._holdingGrenade) {
         this._holdingGrenade = false;
-        this.viewmodel.isHoldingGrenade = false;
-        this._throwGrenade(false);
+        const res = this.viewmodel.releaseGrenadeThrow(this.audio, false);
+        this.getBallisticsFX?.()?.hideGrenadePreview?.();
+        if (res?.grenadeThrown) {
+          this._launchGrenade(false);
+        }
+        this._emitHudUpdate(true);
       }
       return;
     }
@@ -1728,23 +1732,26 @@ export class FirstPersonController {
 
   triggerMobileAds() {
     if (!this.enabled || this.isDead) return;
-    if (this.viewmodel.mode === 'melee') {
-      this._performMeleeAttack(true);
-      return;
+    this.audio.unlock();
+    const res = this.viewmodel.triggerSecondaryDown(this.audio);
+    if (res?.meleeSwing) {
+      if (this._heavyMeleeTimer) clearTimeout(this._heavyMeleeTimer);
+      this._heavyMeleeTimer = setTimeout(() => {
+        this._heavyMeleeTimer = null;
+        if (this.enabled && !this.isDead && this.viewmodel.mode === 'melee') {
+          this.audio?.playMeleeSwing?.(true);
+          this._performMeleeAttack(true);
+        }
+      }, 275);
+    } else if (res?.grenadeThrown) {
+      this._launchGrenade(true);
     }
-    if (this.viewmodel.mode === 'grenade') {
-      this._throwGrenade(true);
-      return;
-    }
-    if (typeof this.viewmodel.cycleAim === 'function') {
-      this.viewmodel.cycleAim(this.audio);
-    } else {
-      this.viewmodel.isAiming = !this.viewmodel.isAiming;
-    }
+    this._emitHudUpdate(true);
   }
 
   triggerMobileReload() {
     if (!this.enabled || this.isDead) return;
+    this.audio.unlock();
     this.viewmodel.triggerReload(this.audio);
   }
 
