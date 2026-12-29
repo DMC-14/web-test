@@ -326,6 +326,7 @@ function startBattleRoyaleMatch() {
   const tabPanels = {
     env: document.getElementById('drawer-tab-env'),
     br: document.getElementById('drawer-tab-br'),
+    mp: document.getElementById('drawer-tab-mp'),
   };
 
   for (const btn of tabBtns) {
