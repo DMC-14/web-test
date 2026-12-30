@@ -1088,8 +1088,6 @@ function applyWeaponsUnlocked(unlocked, { notify = false } = {}) {
   }
 }
 
-// Hide all weapon UI & combat features by default on startup
-applyWeaponsUnlocked(false, { notify: false });
 
 // Secret cheat combo: Ctrl + Shift + G or typing "SUNNWAR" toggles Tactical Weapons Mode
 let cheatKeyBuffer = '';
@@ -1503,6 +1501,9 @@ for (const btn of fppModeBtns) {
 if (fppMuteBtn) {
   fppMuteBtn.addEventListener('click', () => fppController.toggleMute());
 }
+
+// Hide all weapon UI & combat features by default once HUD & tuner refs are initialized
+applyWeaponsUnlocked(false, { notify: false });
 
 window.addEventListener('keydown', (e) => {
   const tag = e.target?.tagName;
