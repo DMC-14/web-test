@@ -300,12 +300,37 @@ export class CampusCitizens {
     return false;
   }
 
+  _isForbiddenSurface(matName) {
+    if (!matName) return false;
+    return /roof|fence|gate|post|rail|grill|tree|leaf|foliage|glass|window|sign|pillar|column/i.test(matName);
+  }
+
+  /**
+   * Ensure a candidate spot sits on a real walkable surface (road, hallway, room, stair)
+   * rather than a narrow fence post cap, wall top, or ledge.
+   */
+  _hasWideFootprint(x, y, z, radius = 0.65, maxDeltaY = 0.28) {
+    if (!this._floorGrid?.sampleSurface) return true;
+    const offsets = [
+      [radius, 0],
+      [-radius, 0],
+      [0, radius],
+      [0, -radius],
+    ];
+    for (let i = 0; i < offsets.length; i++) {
+      const s = this._floorGrid.sampleSurface(x + offsets[i][0], z + offsets[i][1], y + maxDeltaY + 0.25);
+      if (!s || s.isGround || this._isForbiddenSurface(s.matName)) return false;
+      if (Math.abs(s.y - y) > maxDeltaY) return false;
+    }
+    return true;
+  }
+
   /**
    * Scan actual REMODELv3.glb geometry levels once at startup to categorize real:
    * - _roadSpots: paved cement roads, sidewalks & walkways (zero empty dirt/grass land)
    * - _groundFloorSpots: interior ground-floor hallways, lobbies & rooms (covered by a floor/roof)
    * - _upperFloorSpots: 2nd/3rd floor hallways & rooms (strictly below the rooftop)
-   * - _stairSpots: sloped stair/ramp segments connecting floors
+   * - _stairSpots: interior sloped stair/ramp segments connecting floors (never exposed roofs)
    */
   _buildCampusWaypointPools() {
     this._roadSpots = [];
@@ -327,8 +352,8 @@ export class CampusCitizens {
 
         for (let li = 0; li < levels.length; li++) {
           const lv = levels[li];
-          // Strictly forbid empty dirt/grass land (GROUND material)
-          if (lv.isGround) continue;
+          // Strictly forbid empty dirt/grass land, roofs, fence posts, and trim
+          if (lv.isGround || this._isForbiddenSurface(lv.matName)) continue;
           if (lv.y < -0.6 || lv.y > 18) continue;
 
           if (this._wallGrid?.isBlocked && this._wallGrid.isBlocked(x, lv.y, z, wallPad)) {
@@ -339,15 +364,24 @@ export class CampusCitizens {
           const isSlope = lv.nyAbs < 0.94;
 
           if (isSlope) {
-            this._stairSpots.push({ x, y: lv.y, z, zone: 'stair' });
+            // Require a ceiling/roof above so exterior pitched roofs are never treated as stairs
+            if (hasLevelAbove && this._hasWideFootprint(x, lv.y, z, 0.55, 0.72)) {
+              this._stairSpots.push({ x, y: lv.y, z, zone: 'stair' });
+            }
           } else if (lv.y <= 1.85) {
             if (hasLevelAbove) {
-              this._groundFloorSpots.push({ x, y: lv.y, z, zone: 'building' });
+              if (this._hasWideFootprint(x, lv.y, z, 0.65, 0.30)) {
+                this._groundFloorSpots.push({ x, y: lv.y, z, zone: 'building' });
+              }
             } else if (lv.isCement) {
-              this._roadSpots.push({ x, y: lv.y, z, zone: 'road' });
+              if (this._hasWideFootprint(x, lv.y, z, 0.72, 0.25)) {
+                this._roadSpots.push({ x, y: lv.y, z, zone: 'road' });
+              }
             }
           } else if (hasLevelAbove) {
-            this._upperFloorSpots.push({ x, y: lv.y, z, zone: 'upper' });
+            if (this._hasWideFootprint(x, lv.y, z, 0.65, 0.30)) {
+              this._upperFloorSpots.push({ x, y: lv.y, z, zone: 'upper' });
+            }
           }
         }
       }
@@ -1051,16 +1085,16 @@ export class CampusCitizens {
               this._wallGrid?.isBlocked &&
               this._wallGrid.isBlocked(nx, c.root.position.y, nz, 0.58);
             const surf = !blocked
-              ? this._floorGrid?.sampleSurface?.(nx, nz, c.root.position.y + 1.45)
+              ? this._floorGrid?.sampleSurface?.(nx, nz, c.root.position.y + 0.75)
               : null;
 
-            // Strictly stay OFF empty dirt/grass land (isGround)!
-            // Smoothly climb stairs/ramps up to ~1.25m step difference
+            // Strictly stay OFF empty dirt/grass land, fence posts, ledges & exposed roofs!
             const validStep =
               !blocked &&
               surf !== null &&
               !surf.isGround &&
-              Math.abs(surf.y - c.root.position.y) <= 1.25;
+              !this._isForbiddenSurface(surf.matName) &&
+              Math.abs(surf.y - c.root.position.y) <= 0.65;
 
             if (validStep) {
               c.root.position.x = nx;
