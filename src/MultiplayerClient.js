@@ -231,8 +231,10 @@ export class MultiplayerClient {
     this.ws = ws;
 
     ws.onopen = () => {
+      if (this.ws !== ws) return;
       this.connected = true;
       this.connecting = false;
+      this.lastError = '';
       this._send({
         type: 'join',
         room: this.roomCode,
@@ -245,6 +247,7 @@ export class MultiplayerClient {
     };
 
     ws.onmessage = (ev) => {
+      if (this.ws !== ws) return;
       let msg;
       try {
         msg = JSON.parse(ev.data);
@@ -255,11 +258,13 @@ export class MultiplayerClient {
     };
 
     ws.onerror = () => {
+      if (this.ws !== ws) return;
       this.lastError = 'Could not reach WebSocket server.';
       this._emitStatus();
     };
 
     ws.onclose = () => {
+      if (this.ws !== ws) return;
       this.connected = false;
       this.connecting = false;
       this.playerId = null;
@@ -273,16 +278,20 @@ export class MultiplayerClient {
 
   disconnect(silent = false) {
     if (this.ws) {
+      const oldWs = this.ws;
+      this.ws = null;
       try {
-        if (this.ws.readyState === WebSocket.OPEN) {
-          this.ws.send(JSON.stringify({ type: 'leave' }));
+        oldWs.onopen = null;
+        oldWs.onmessage = null;
+        oldWs.onerror = null;
+        oldWs.onclose = null;
+        if (oldWs.readyState === WebSocket.OPEN) {
+          oldWs.send(JSON.stringify({ type: 'leave' }));
         }
-        this.ws.onclose = null;
-        this.ws.close();
+        oldWs.close();
       } catch {
         // ignore
       }
-      this.ws = null;
     }
     this.connected = false;
     this.connecting = false;
