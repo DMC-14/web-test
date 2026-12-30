@@ -38,6 +38,7 @@ export class UIController {
     getNarraForest,
     getGrassField = () => null,
     getCampusRoot = () => null,
+    getCampusCitizens = () => null,
     onQualityChange = null,
   }) {
     this.scene = scene;
@@ -50,6 +51,7 @@ export class UIController {
     this.getNarraForest = getNarraForest;
     this.getGrassField = getGrassField;
     this.getCampusRoot = getCampusRoot;
+    this.getCampusCitizens = getCampusCitizens;
     this.onQualityChange = onQualityChange;
 
     this.raycaster = new THREE.Raycaster();
@@ -510,6 +512,22 @@ export class UIController {
       this._pointerDownPos = null;
       if (Math.hypot(dx, dy) >= 5) return; // Dragged, not clicked
 
+      if (!this.fppController?.isEnabled?.()) {
+        const citizenHit = this.getCampusCitizens?.()?.handlePointerInteract?.(
+          e.clientX,
+          e.clientY,
+          this.els.canvas,
+          this.camera,
+          { isNudge: false }
+        );
+        if (citizenHit) {
+          const status = citizenHit.action === 'nudged' ? 'Nudged!' : 'Click again to nudge';
+          const { x, y, z } = citizenHit.point;
+          this._showInspector(`${citizenHit.citizen.name} · ${status}`, x, y, z);
+          return;
+        }
+      }
+
       const hit = this._raycastCampus(e.clientX, e.clientY);
       if (hit) {
         const name = this._getReadableHitName(hit.object, hit);
@@ -519,6 +537,21 @@ export class UIController {
     });
 
     this._listen(this.els.canvas, 'dblclick', (e) => {
+      if (!this.fppController?.isEnabled?.()) {
+        const citizenHit = this.getCampusCitizens?.()?.handlePointerInteract?.(
+          e.clientX,
+          e.clientY,
+          this.els.canvas,
+          this.camera,
+          { isNudge: true }
+        );
+        if (citizenHit) {
+          const { x, y, z } = citizenHit.point;
+          this._showInspector(`${citizenHit.citizen.name} · Nudged!`, x, y, z);
+          return;
+        }
+      }
+
       const hit = this._raycastCampus(e.clientX, e.clientY);
       if (hit) {
         const name = this._getReadableHitName(hit.object, hit);

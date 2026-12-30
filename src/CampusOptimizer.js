@@ -98,6 +98,31 @@ function convertToLightweightMaterial(mat) {
  * @param {THREE.Object3D} campusRoot
  * @returns {{ windowMaterials: THREE.Material[], replacedPhysicalCount: number }}
  */
+const SHOOT_THROUGH_NAME_RE = /png|fence|chain[-_ ]?link|wire|grille|grate|window|glass/i;
+
+export function isShootThroughMaterial(mat) {
+  if (!mat) return false;
+  if (
+    mat.transparent ||
+    (typeof mat.alphaTest === 'number' && mat.alphaTest > 0) ||
+    Boolean(mat.alphaMap) ||
+    (typeof mat.opacity === 'number' && mat.opacity < 0.99)
+  ) {
+    return true;
+  }
+  const matName = mat.name || '';
+  const mapName = mat.map?.name || '';
+  return SHOOT_THROUGH_NAME_RE.test(matName) || SHOOT_THROUGH_NAME_RE.test(mapName);
+}
+
+export function isShootThroughObject(obj) {
+  if (!obj) return false;
+  if (obj.userData?.shootThrough) return true;
+  if (!obj.material) return false;
+  const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+  return mats.length > 0 && mats.every((m) => isShootThroughMaterial(m));
+}
+
 export function prepareCampusMaterials(campusRoot) {
   if (!campusRoot) {
     return { windowMaterials: [], replacedPhysicalCount: 0 };
@@ -483,6 +508,7 @@ function buildNavigationGrids(sourceMeshes, cellSize = 4) {
       const n = (mat.name || '').toLowerCase();
       return n.includes('ground') || n.includes('road') || n.includes('grass');
     });
+    const isShootThrough = isShootThroughObject(mesh);
 
     const pos = mesh.geometry.attributes.position;
     const index = mesh.geometry.index;
@@ -522,12 +548,27 @@ function buildNavigationGrids(sourceMeshes, cellSize = 4) {
         const det = abx * acz - abz * acx;
         if (Math.abs(det) < 1e-6) continue;
 
+        const matName = (mats[0]?.name || '').toLowerCase();
+        const isGroundMat = matName.includes('ground') || matName.includes('grass') || matName.includes('dirt');
+        const isCementMat =
+          matName.includes('cement') ||
+          matName.includes('road') ||
+          matName.includes('sidewalk') ||
+          matName.includes('pave') ||
+          matName.includes('asphalt') ||
+          matName.includes('walkway') ||
+          matName.includes('concrete');
+
         const tri = {
           ax: vA.x, ay: vA.y, az: vA.z,
           abx, aby: vB.y - vA.y, abz,
           acx, acy: vC.y - vA.y, acz,
           invDet: 1 / det,
           minX, maxX, minY, maxY, minZ, maxZ,
+          nyAbs,
+          isGround: isGroundMat,
+          isCement: isCementMat,
+          matName,
         };
         floorTriCount++;
 
@@ -563,7 +604,18 @@ function buildNavigationGrids(sourceMeshes, cellSize = 4) {
         }
         if (lenSq < 1e-4) continue;
 
-        const seg = { ax, az, bx, bz, abx: bx - ax, abz: bz - az, invLenSq: 1 / lenSq, minY, maxY };
+        const seg = {
+          ax,
+          az,
+          bx,
+          bz,
+          abx: bx - ax,
+          abz: bz - az,
+          invLenSq: 1 / lenSq,
+          minY,
+          maxY,
+          shootThrough: isShootThrough,
+        };
         wallSegmentCount++;
 
         const minCX = Math.floor(Math.min(ax, bx) / cellSize);
@@ -589,7 +641,7 @@ function buildNavigationGrids(sourceMeshes, cellSize = 4) {
   const wallGrid = {
     cellSize,
     count: wallSegmentCount,
-    isBlocked(x, feetY, z, radius) {
+    isBlocked(x, feetY, z, radius, ignoreShootThrough = false) {
       const minCX = Math.floor((x - radius) / cellSize);
       const maxCX = Math.floor((x + radius) / cellSize);
       const minCZ = Math.floor((z - radius) / cellSize);
@@ -604,6 +656,7 @@ function buildNavigationGrids(sourceMeshes, cellSize = 4) {
           if (!list) continue;
           for (let i = 0; i < list.length; i++) {
             const s = list[i];
+            if (ignoreShootThrough && s.shootThrough) continue;
             if (s.maxY < bodyMinY || s.minY > bodyMaxY) continue;
             let t = ((x - s.ax) * s.abx + (z - s.az) * s.abz) * s.invLenSq;
             if (t < 0) t = 0;
@@ -654,6 +707,99 @@ function buildNavigationGrids(sourceMeshes, cellSize = 4) {
       }
 
       return bestY > -Infinity ? bestY : null;
+    },
+    sampleSurface(x, z, maxY) {
+      const cx = Math.floor(x / cellSize);
+      const cz = Math.floor(z / cellSize);
+      const list = floorCells.get(`${cx},${cz}`);
+      if (!list) return null;
+
+      let bestY = -Infinity;
+      let bestTri = null;
+      const eps = -1e-4;
+      const maxUV = 1 + 1e-4;
+
+      for (let i = 0; i < list.length; i++) {
+        const tri = list[i];
+        if (x < tri.minX - 1e-3 || x > tri.maxX + 1e-3 || z < tri.minZ - 1e-3 || z > tri.maxZ + 1e-3) {
+          continue;
+        }
+        if (tri.minY > maxY || tri.maxY <= bestY) continue;
+
+        const px = x - tri.ax;
+        const pz = z - tri.az;
+        const u = (px * tri.acz - pz * tri.acx) * tri.invDet;
+        if (u < eps || u > maxUV) continue;
+        const v = (tri.abx * pz - tri.abz * px) * tri.invDet;
+        if (v < eps || u + v > maxUV) continue;
+
+        const y = tri.ay + u * tri.aby + v * tri.acy;
+        if (y <= maxY && y > bestY) {
+          bestY = y;
+          bestTri = tri;
+        }
+      }
+
+      if (!bestTri) return null;
+      return {
+        y: bestY,
+        isGround: bestTri.isGround,
+        isCement: bestTri.isCement,
+        nyAbs: bestTri.nyAbs,
+        matName: bestTri.matName,
+      };
+    },
+    getLevels(x, z) {
+      const cx = Math.floor(x / cellSize);
+      const cz = Math.floor(z / cellSize);
+      const list = floorCells.get(`${cx},${cz}`);
+      if (!list) return [];
+
+      const hits = [];
+      const eps = -1e-4;
+      const maxUV = 1 + 1e-4;
+
+      for (let i = 0; i < list.length; i++) {
+        const tri = list[i];
+        if (x < tri.minX - 1e-3 || x > tri.maxX + 1e-3 || z < tri.minZ - 1e-3 || z > tri.maxZ + 1e-3) {
+          continue;
+        }
+        const px = x - tri.ax;
+        const pz = z - tri.az;
+        const u = (px * tri.acz - pz * tri.acx) * tri.invDet;
+        if (u < eps || u > maxUV) continue;
+        const v = (tri.abx * pz - tri.abz * px) * tri.invDet;
+        if (v < eps || u + v > maxUV) continue;
+
+        const y = tri.ay + u * tri.aby + v * tri.acy;
+        hits.push({
+          y,
+          isGround: tri.isGround,
+          isCement: tri.isCement,
+          nyAbs: tri.nyAbs,
+          matName: tri.matName,
+        });
+      }
+
+      if (hits.length === 0) return [];
+      hits.sort((a, b) => a.y - b.y);
+
+      // Deduplicate surfaces within 0.55m vertically, preferring non-ground cement/interior
+      const levels = [];
+      for (let i = 0; i < hits.length; i++) {
+        const h = hits[i];
+        const prev = levels[levels.length - 1];
+        if (prev && Math.abs(h.y - prev.y) < 0.55) {
+          if (prev.isGround && !h.isGround) {
+            levels[levels.length - 1] = h;
+          } else if (h.y > prev.y) {
+            levels[levels.length - 1] = h;
+          }
+        } else {
+          levels.push(h);
+        }
+      }
+      return levels;
     },
   };
 

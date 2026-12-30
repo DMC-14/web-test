@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { FPPAudio } from './FPPAudio.js';
 import { FPPViewmodel, LOADOUT_ORDER } from './FPPViewmodel.js';
+import { isShootThroughObject } from './CampusOptimizer.js';
 
 const DEFAULT_SPAWN = new THREE.Vector3(95, 1.7, 138);
 
@@ -941,6 +942,7 @@ export class FirstPersonController {
         for (let i = 0; i < worldHits.length; i++) {
           const wh = worldHits[i];
           if (!wh.object?.visible) continue;
+          if (isShootThroughObject(wh.object)) continue;
           worldHit = wh;
           break;
         }

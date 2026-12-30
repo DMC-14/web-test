@@ -1,6 +1,7 @@
 // FPPTargetNPCs.js — Low-poly FPP NPCs supporting Practice, Zombie Survival, and Armed Free-For-All modes.
 // Zero per-frame Three.js mesh raycasts: hitboxes are raycast on shot fired; AI LOS uses fast wallGrid marching.
 import * as THREE from 'three';
+import { isShootThroughObject } from './CampusOptimizer.js';
 
 const WEAPON_BASE_DAMAGE = {
   rifle: 28,
@@ -1104,22 +1105,47 @@ export class FPPTargetNPCs {
     };
   }
 
-  _hasLineOfSight(ax, ay, az, bx, by, bz) {
-    if (!this._wallGrid?.isBlocked) return true;
+  _hasLineOfSight(ax, ay, az, bx, by, bz, collisionRoot = null) {
     const dx = bx - ax;
+    const dy = by - ay;
     const dz = bz - az;
-    const dist = Math.hypot(dx, dz);
-    if (dist < 1.6) return true;
-    const steps = Math.min(48, Math.ceil(dist / 1.5));
-    for (let s = 1; s < steps; s++) {
-      const t = s / steps;
-      const sx = ax + dx * t;
-      const sy = ay + (by - ay) * t;
-      const sz = az + dz * t;
-      if (this._wallGrid.isBlocked(sx, sy, sz, 0.35)) {
-        return false;
+    const dist3d = Math.hypot(dx, dy, dz);
+    if (dist3d < 0.4) return true;
+
+    // 1) Fast wallGrid march (pass sy - 1.2 as feetY so bodyMinY..bodyMaxY aligns with actual ray height)
+    if (this._wallGrid?.isBlocked) {
+      const horizDist = Math.hypot(dx, dz);
+      const steps = Math.min(80, Math.max(2, Math.ceil(horizDist / 0.65)));
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        const sx = ax + dx * t;
+        const sy = ay + dy * t;
+        const sz = az + dz * t;
+        if (this._wallGrid.isBlocked(sx, sy - 1.2, sz, 0.28, true)) {
+          return false;
+        }
       }
     }
+
+    // 2) Exact 3D mesh raycast against campus geometry so thin walls, pillars, floors & roofs block shots
+    //    while PNG/alpha fences & windows allow wallshots
+    if (collisionRoot) {
+      this._losOrigin = this._losOrigin || new THREE.Vector3();
+      this._losDir = this._losDir || new THREE.Vector3();
+      this._losOrigin.set(ax, ay, az);
+      this._losDir.set(dx / dist3d, dy / dist3d, dz / dist3d);
+      this._raycaster.set(this._losOrigin, this._losDir);
+      this._raycaster.near = 0.2;
+      this._raycaster.far = Math.max(0.25, dist3d - 0.25);
+      const hits = this._raycaster.intersectObject(collisionRoot, true);
+      for (let i = 0; i < hits.length; i++) {
+        const obj = hits[i].object;
+        if (obj?.visible && !obj.userData?.isRepairPin && !isShootThroughObject(obj)) {
+          return false;
+        }
+      }
+    }
+
     return true;
   }
 
@@ -1182,6 +1208,7 @@ export class FPPTargetNPCs {
 
     const playerPos = context.playerPos || camera?.position || null;
     const playerAlive = context.playerAlive !== false;
+    const collisionRoot = context.collisionRoot || null;
     const ballisticsFX = context.ballisticsFX || null;
     const audio = context.audio || null;
     const onPlayerHit = context.onPlayerHit || null;
@@ -1439,15 +1466,26 @@ export class FPPTargetNPCs {
         if (npc.lungeTimer > 0) npc.lungeTimer = Math.max(0, npc.lungeTimer - safeDt);
 
         if (playerAlive && dist <= 2.05 && npc.attackCooldown <= 0) {
-          npc.attackCooldown = 1.05;
-          npc.lungeTimer = 0.28;
-          const dmg = 14 + Math.min(12, (this.wave - 1) * 2);
-          audio?.playZombieAttack?.(dist);
-          onPlayerHit?.({
-            damage: dmg,
-            sourcePos: npc.root.position,
-            label: 'ZOMBIE CLAW',
-          });
+          const canReach = this._hasLineOfSight(
+            npc.root.position.x,
+            npc.root.position.y + 1.25,
+            npc.root.position.z,
+            playerPos.x,
+            playerPos.y - 0.15,
+            playerPos.z,
+            collisionRoot
+          );
+          if (canReach) {
+            npc.attackCooldown = 1.05;
+            npc.lungeTimer = 0.28;
+            const dmg = 14 + Math.min(12, (this.wave - 1) * 2);
+            audio?.playZombieAttack?.(dist);
+            onPlayerHit?.({
+              damage: dmg,
+              sourcePos: npc.root.position,
+              label: 'ZOMBIE CLAW',
+            });
+          }
         }
 
         // Outstretched shambling arms + lunge animation
@@ -1605,15 +1643,27 @@ export class FPPTargetNPCs {
           npc.leftArmPivot.rotation.x = -0.65;
           npc.attackCooldown -= safeDt;
           if (dist <= 2.4 && npc.attackCooldown <= 0) {
-            npc.attackCooldown = 0.85;
-            if (targetNpc) {
-              this._damageNpc(targetNpc, 16, 0.14, targetNpc.parts.chest, false, { x: dx, z: dz }, 0.7);
-            } else if (playerAlive) {
-              onPlayerHit?.({
-                damage: 16,
-                sourcePos: npc.root.position,
-                label: `${skill.label} ${strat.label} (MELEE)`,
-              });
+            const meleeY = targetNpc ? targetPos.y + 1.2 : targetPos.y - 0.15;
+            const canMelee = this._hasLineOfSight(
+              npc.root.position.x,
+              npc.root.position.y + 1.25,
+              npc.root.position.z,
+              targetPos.x,
+              meleeY,
+              targetPos.z,
+              collisionRoot
+            );
+            if (canMelee) {
+              npc.attackCooldown = 0.85;
+              if (targetNpc) {
+                this._damageNpc(targetNpc, 16, 0.14, targetNpc.parts.chest, false, { x: dx, z: dz }, 0.7);
+              } else if (playerAlive) {
+                onPlayerHit?.({
+                  damage: 16,
+                  sourcePos: npc.root.position,
+                  label: `${skill.label} ${strat.label} (MELEE)`,
+                });
+              }
             }
           }
         } else if (!stillUnarmed && lootTargetPos && (!targetPos || bestScore > 20)) {
@@ -1680,7 +1730,8 @@ export class FPPTargetNPCs {
               npc.root.position.z,
               targetPos.x,
               aimY,
-              targetPos.z
+              targetPos.z,
+              collisionRoot
             );
 
             if (hasLOS) {

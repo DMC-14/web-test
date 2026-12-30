@@ -13,6 +13,8 @@ import { UIController } from './UIController.js';
 import { spawnNarraTreesFromGLB } from './NarraForest.js';
 import { createCampusGrass } from './GrassField.js';
 import { prepareCampusMaterials, optimizeCampusScene } from './CampusOptimizer.js';
+import { createRepairPinsFromGLB } from './RepairPins.js';
+import { CampusCitizens } from './CampusCitizens.js';
 
 const canvas = document.getElementById('scene-canvas');
 
@@ -75,10 +77,13 @@ const postFX = new PostFX(renderer, scene, camera, {
 
 let campusRoot = null;
 let narraForest = null;
+let repairPins = null;
 let grassField = null;
 let campusGroundMeshes = [];
 let campusWallGrid = null;
 let campusFloorGrid = null;
+const campusCitizens = new CampusCitizens();
+scene.add(campusCitizens.group);
 let preFppDpr = null;
 
 function applyAdaptiveDpr(isFpp) {
@@ -963,6 +968,7 @@ const fppController = new FirstPersonController(camera, renderer.domElement, {
   onModeChange: (isFpp) => {
     cameraRig.controls.enabled = !isFpp;
     targetNPCs.setVisible(isFpp);
+    campusCitizens.setVisible(!isFpp);
     // FPP budget profile: drop DPR cap, tighten grass draw distance, slightly boost horizon fog
     applyAdaptiveDpr(isFpp);
     grassField?.setFadeDistances?.(isFpp ? 35 : 86, isFpp ? 65 : 127);
@@ -1419,6 +1425,7 @@ const ui = new UIController({
   getNarraForest: () => narraForest,
   getGrassField: () => grassField,
   getCampusRoot: () => campusRoot,
+  getCampusCitizens: () => campusCitizens,
 });
 
 // Expose read-only debug handle for inspection & verification
@@ -1466,10 +1473,10 @@ dracoLoader.setDecoderPath('./draco/');
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(dracoLoader);
 
-ui.setLoading(5, 'Downloading campus geometry (REMODEL3_optimized.glb)…');
+ui.setLoading(5, 'Downloading campus geometry (REMODELv3.glb)…');
 
 gltfLoader.load(
-  './models/REMODEL3_optimized.glb',
+  './models/REMODELv3.glb',
   (gltf) => {
     ui.setLoading(86, 'Configuring materials & shadows…');
 
@@ -1499,6 +1506,11 @@ gltfLoader.load(
       scene.add(narraForest.group);
     }
 
+    repairPins = createRepairPinsFromGLB(campusRoot);
+    if (repairPins?.group) {
+      scene.add(repairPins.group);
+    }
+
     const tint = skySystem.getAmbientTint?.() ?? 1.0;
     narraForest?.setAmbientTint?.(tint);
 
@@ -1517,6 +1529,17 @@ gltfLoader.load(
     });
     targetNPCs.setVisible(fppController.isEnabled());
 
+    // Spawn interactive-mode campus teachers & students (strictly hidden in FPP mode)
+    campusCitizens.spawnAll({
+      floorGrid: campusFloorGrid,
+      wallGrid: campusWallGrid,
+      groundMeshes: campusGroundMeshes,
+      avoidPoints: (repairPins?.pins || []).map((p) => p.root.position),
+      teacherCount: 12,
+      studentCount: 44,
+    });
+    campusCitizens.setVisible(!fppController.isEnabled());
+
     // Re-apply saved foliage, grass, and wind settings from Controls
     ui.syncSceneSettings();
 
@@ -1524,7 +1547,8 @@ gltfLoader.load(
     renderer.shadowMap.needsUpdate = true;
 
     const count = narraForest?.treeCount ?? narraForest?.count ?? 0;
-    ui.setLoading(100, `Ready — ${count} Narra trees spawned`);
+    const repairCount = repairPins?.count ?? 0;
+    ui.setLoading(100, `Ready — ${count} Narra trees · ${repairCount} repair pins`);
 
     // Allow one clean rendered frame before fading out the loading overlay
     requestAnimationFrame(() => {
@@ -1545,8 +1569,8 @@ gltfLoader.load(
     }
   },
   (error) => {
-    console.error('Failed to load REMODEL3_optimized.glb:', error);
-    ui.setLoading(100, 'Error loading REMODEL3_optimized.glb — check console');
+    console.error('Failed to load REMODELv3.glb:', error);
+    ui.setLoading(100, 'Error loading REMODELv3.glb — check console');
     dracoLoader.dispose();
   }
 );
@@ -1581,6 +1605,7 @@ function animate(now) {
     fppController.update(dt);
   } else {
     cameraRig.update(dt);
+    campusCitizens.update(dt, elapsed, camera);
   }
 
   if (narraForest) {
@@ -1593,6 +1618,10 @@ function animate(now) {
   if (grassField) {
     grassField.update?.(dt, camera);
     grassField.setSunLight(skySystem._sunDir, skySystem.sunLight?.color);
+  }
+
+  if (repairPins) {
+    repairPins.update?.(elapsed, camera, fppController.isEnabled(), campusRoot);
   }
 
   if (brState.toastTimer > 0) {
@@ -1653,6 +1682,7 @@ function animate(now) {
   targetNPCs.update(dt, camera, {
     playerPos: fppController.isEnabled() ? camera.position : null,
     playerAlive: fppController.isEnabled() && !fppController.isDead,
+    collisionRoot: campusRoot,
     ballisticsFX,
     audio: fppController.audio,
     brZone: brState.active && brConfig.zoneEnabled ? brState.zone : null,
@@ -1753,8 +1783,10 @@ window.addEventListener('beforeunload', () => {
   ui.dispose();
   fppController.dispose();
   targetNPCs.dispose();
+  campusCitizens.dispose();
   ballisticsFX.dispose();
   narraForest?.dispose?.();
+  repairPins?.dispose?.();
   grassField?.dispose?.();
   skySystem.dispose();
   cameraRig.dispose();
