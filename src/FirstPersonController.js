@@ -17,6 +17,7 @@ export class FirstPersonController {
       getWallGrid = () => null,
       getFloorGrid = () => null,
       getTargetNPCs = () => null,
+      getCampusCitizens = () => null,
       getBallisticsFX = () => null,
       getMultiplayer = () => null,
       onModeChange = null,
@@ -25,6 +26,8 @@ export class FirstPersonController {
       onCycleGameMode = null,
       onPickupPrompt = null,
       onBrRestart = null,
+      onCitizenInteract = null,
+      onToggleWeaponTuner = null,
     } = {}
   ) {
     this.camera = camera;
@@ -34,6 +37,7 @@ export class FirstPersonController {
     this.getWallGrid = getWallGrid;
     this.getFloorGrid = getFloorGrid;
     this.getTargetNPCs = getTargetNPCs;
+    this.getCampusCitizens = getCampusCitizens;
     this.getBallisticsFX = getBallisticsFX;
     this.getMultiplayer = getMultiplayer;
     this.onModeChange = onModeChange;
@@ -42,6 +46,9 @@ export class FirstPersonController {
     this.onCycleGameMode = onCycleGameMode;
     this.onPickupPrompt = onPickupPrompt;
     this.onBrRestart = onBrRestart;
+    this.onCitizenInteract = onCitizenInteract;
+    this.onToggleWeaponTuner = onToggleWeaponTuner;
+    this.weaponsUnlocked = false;
     this.isBrMode = false;
     this._brDeadGrace = 0;
     this._lastGroundY = 0;
@@ -203,67 +210,78 @@ export class FirstPersonController {
         return;
       }
 
-      if (code === 'Digit1') {
-        this.setWeaponMode('hands');
-        return;
-      }
-      if (code === 'Digit2') {
-        this.setWeaponMode('rifle');
-        return;
-      }
-      if (code === 'Digit3') {
-        this.setWeaponMode('sniper');
-        return;
-      }
-      if (code === 'Digit4') {
-        this.setWeaponMode('m200');
-        return;
-      }
-      if (code === 'Digit5') {
-        this.setWeaponMode('m82a1');
-        return;
-      }
-      if (code === 'Digit6') {
-        this.setWeaponMode('melee');
-        return;
-      }
-      if (code === 'Digit7') {
-        this.setWeaponMode('grenade');
-        return;
-      }
-      if (code === 'KeyR') {
-        this.viewmodel.triggerReload(this.audio);
-        this._emitHudUpdate(true);
-        return;
-      }
       if (code === 'KeyM') {
         this.toggleMute();
         return;
       }
-      if (code === 'KeyF' && !e.repeat) {
-        this._tryPickupWeapon();
-        return;
-      }
-      if (code === 'KeyG' && !e.repeat) {
-        this._discardCurrentWeapon();
-        return;
-      }
-      if (code === 'KeyB' && !e.repeat) {
-        this.onCycleGameMode?.();
-        return;
-      }
-      if ((code === 'KeyZ' || code === 'KeyV') && !e.repeat) {
-        if (this.viewmodel.mode === 'm82a1' && this.viewmodel.isScopedFully()) {
-          this.viewmodel.toggleM82Zoom();
-          this.audio.playScopeToggle(true);
-        } else if (this.viewmodel.mode === 'm200' && this.viewmodel.isScopedFully()) {
-          this.viewmodel.toggleM200Zoom();
-          this.audio.playScopeToggle(true);
+      if (code === 'KeyE' && !e.repeat) {
+        if (this.viewmodel.mode === 'hands') {
+          this._firePrimary();
         }
         return;
       }
-      if (code === 'KeyT' && !e.repeat) {
-        this.onToggleWeaponTuner?.();
+      if (this.weaponsUnlocked) {
+        if (code === 'Digit1') {
+          this.setWeaponMode('hands');
+          return;
+        }
+        if (code === 'Digit2') {
+          this.setWeaponMode('rifle');
+          return;
+        }
+        if (code === 'Digit3') {
+          this.setWeaponMode('sniper');
+          return;
+        }
+        if (code === 'Digit4') {
+          this.setWeaponMode('m200');
+          return;
+        }
+        if (code === 'Digit5') {
+          this.setWeaponMode('m82a1');
+          return;
+        }
+        if (code === 'Digit6') {
+          this.setWeaponMode('melee');
+          return;
+        }
+        if (code === 'Digit7') {
+          this.setWeaponMode('grenade');
+          return;
+        }
+        if (code === 'KeyR') {
+          this.viewmodel.triggerReload(this.audio);
+          this._emitHudUpdate(true);
+          return;
+        }
+        if (code === 'KeyF' && !e.repeat) {
+          this._tryPickupWeapon();
+          return;
+        }
+        if (code === 'KeyG' && !e.repeat && !e.ctrlKey && !e.shiftKey) {
+          this._discardCurrentWeapon();
+          return;
+        }
+        if (code === 'KeyB' && !e.repeat) {
+          this.onCycleGameMode?.();
+          return;
+        }
+        if ((code === 'KeyZ' || code === 'KeyV') && !e.repeat) {
+          if (this.viewmodel.mode === 'm82a1' && this.viewmodel.isScopedFully()) {
+            this.viewmodel.toggleM82Zoom();
+            this.audio.playScopeToggle(true);
+          } else if (this.viewmodel.mode === 'm200' && this.viewmodel.isScopedFully()) {
+            this.viewmodel.toggleM200Zoom();
+            this.audio.playScopeToggle(true);
+          }
+          return;
+        }
+        if (code === 'KeyT' && !e.repeat) {
+          this.onToggleWeaponTuner?.();
+          return;
+        }
+      } else if (code === 'KeyF' && !e.repeat) {
+        this._firePrimary();
         return;
       }
 
@@ -330,9 +348,11 @@ export class FirstPersonController {
 
       if (e.button === 2) {
         e.preventDefault();
-        // Right-click: ADS/scope for guns, heavy stab for melee, underhand lob for grenade
+        // Right-click: nudge citizen when unarmed, ADS/scope for guns, heavy stab for melee, lob for grenade
         const res = this.viewmodel.triggerSecondaryDown(this.audio);
-        if (res?.meleeSwing) {
+        if (this.viewmodel.mode === 'hands') {
+          this._interactCitizen(true);
+        } else if (res?.meleeSwing) {
           // CrossFire-style Kukri heavy RMB cleave: trigger whoosh + full-damage hit right at slash apex
           if (this._heavyMeleeTimer) clearTimeout(this._heavyMeleeTimer);
           this._heavyMeleeTimer = setTimeout(() => {
@@ -433,7 +453,7 @@ export class FirstPersonController {
     };
 
     this._onWheel = (e) => {
-      if (!this.enabled) return;
+      if (!this.enabled || !this.weaponsUnlocked) return;
       if (this._isTypingTarget(e.target)) return;
       if (Math.abs(e.deltaY) < 1) return;
       e.preventDefault();
@@ -899,8 +919,20 @@ export class FirstPersonController {
     });
   }
 
+  _interactCitizen(isNudge = false) {
+    const hit = this.getCampusCitizens?.()?.interactFromFpp?.(this.camera, { isNudge });
+    if (hit) {
+      this.onCitizenInteract?.(hit);
+    }
+    return hit;
+  }
+
   _firePrimary() {
     const res = this.viewmodel.triggerPrimary(this.audio);
+    if (res?.handInteract) {
+      this._interactCitizen(false);
+      return;
+    }
     if (res?.meleeSwing) {
       this._performMeleeAttack(false);
       this._emitHudUpdate(true);
@@ -1108,7 +1140,20 @@ export class FirstPersonController {
     this._emitHudUpdate(true);
   }
 
+  setWeaponsUnlocked(unlocked) {
+    this.weaponsUnlocked = Boolean(unlocked);
+    if (!this.weaponsUnlocked) {
+      this._holdingGrenade = false;
+      this.viewmodel.isHoldingGrenade = false;
+      this.viewmodel.clearAim?.();
+      this.getBallisticsFX?.()?.hideGrenadePreview?.();
+      this.viewmodel.setMode('hands', null);
+      this._emitHudUpdate(true);
+    }
+  }
+
   setWeaponMode(mode) {
+    if (!this.weaponsUnlocked && mode !== 'hands') return;
     if (this.viewmodel.setMode(mode, this.audio)) {
       this._holdingGrenade = false;
       this.getBallisticsFX?.()?.hideGrenadePreview?.();

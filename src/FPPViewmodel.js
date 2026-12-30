@@ -132,9 +132,9 @@ export class FPPViewmodel {
       })
     );
 
-    // Base resting poses for unarmed hands
-    this._baseLeftHand = new THREE.Vector3(-0.34, -0.34, -0.44);
-    this._baseRightHand = new THREE.Vector3(0.34, -0.34, -0.44);
+    // Base resting poses for unarmed hands (framed cleanly inside 48° vmCamera lower corners)
+    this._baseLeftHand = new THREE.Vector3(-0.24, -0.175, -0.46);
+    this._baseRightHand = new THREE.Vector3(0.24, -0.175, -0.46);
 
     // Build articulated hands
     this.leftHand = this._buildLowPolyHand(false);

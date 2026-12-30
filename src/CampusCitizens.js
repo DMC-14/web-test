@@ -792,6 +792,38 @@ export class CampusCitizens {
     return { citizen, point: hit.point, action: 'clicked' };
   }
 
+  /**
+   * First-person center-screen interaction: greet (LMB) or nudge (RMB / repeat click)
+   * whichever teacher or student the player is looking at within maxDist.
+   */
+  interactFromFpp(camera, { isNudge = false, maxDist = 7.5 } = {}) {
+    if (!this.group.visible || this._pickMeshes.length === 0 || !camera) return null;
+    this._pointerNDC.set(0, 0);
+    this._raycaster.setFromCamera(this._pointerNDC, camera);
+    this._raycaster.near = 0.2;
+    this._raycaster.far = maxDist;
+
+    const hits = this._raycaster.intersectObjects(this._pickMeshes, false);
+    if (!hits || hits.length === 0) return null;
+
+    const hit = hits[0];
+    const citizen = hit.object?.userData?.citizen;
+    if (!citizen) return null;
+
+    const shouldNudge =
+      isNudge ||
+      citizen.state === 'clicked' ||
+      citizen.state === 'nudged';
+
+    if (shouldNudge) {
+      this._triggerNudge(citizen, camera.position);
+      return { citizen, point: hit.point, distance: hit.distance, action: 'nudged' };
+    }
+
+    this._triggerClick(citizen, camera.position);
+    return { citizen, point: hit.point, distance: hit.distance, action: 'clicked' };
+  }
+
   _triggerClick(citizen, cameraPos) {
     // Release any meeting partner cleanly
     if (citizen.meetPartner && citizen.meetPartner.meetPartner === citizen) {
@@ -883,19 +915,32 @@ export class CampusCitizens {
     }
   }
 
-  update(dt, elapsed, camera) {
+  update(dt, elapsed, camera, { playerPos = null } = {}) {
     if (!this.group.visible || this._citizens.length === 0) return;
 
     const list = this._citizens;
     const count = list.length;
 
-    // 1. Pairwise proximity check for meetings & accidental bumps
+    // 1. Pairwise proximity check for meetings, accidental bumps & FPP player bumps
     for (let i = 0; i < count; i++) {
       const a = list[i];
       if (a.meetCooldown > 0) a.meetCooldown = Math.max(0, a.meetCooldown - dt);
       if (a.nudgeDecay > 0) {
         a.nudgeDecay -= dt;
         if (a.nudgeDecay <= 0) a.nudgeCount = 0;
+      }
+
+      // FPP player walks right into a citizen -> playful nudge reaction!
+      if (playerPos && a.state !== 'nudged') {
+        const pyDiff = Math.abs((playerPos.y - 1.55) - a.root.position.y);
+        if (pyDiff < 1.35) {
+          const pdx = a.root.position.x - playerPos.x;
+          const pdz = a.root.position.z - playerPos.z;
+          if (pdx * pdx + pdz * pdz < 1.05 * 1.05) {
+            this._triggerNudge(a, playerPos);
+            continue;
+          }
+        }
       }
 
       if (a.state !== 'walk') continue;

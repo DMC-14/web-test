@@ -902,16 +902,28 @@ const isMobileDevice =
   (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) <= 900);
 document.body.classList.toggle('is-mobile', isMobileDevice);
 
+let weaponsUnlocked = false;
+
 const fppController = new FirstPersonController(camera, renderer.domElement, {
   getCollisionRoot: () => campusRoot,
   getGroundMeshes: () => campusGroundMeshes,
   getWallGrid: () => campusWallGrid,
   getFloorGrid: () => campusFloorGrid,
   getTargetNPCs: () => targetNPCs,
+  getCampusCitizens: () => campusCitizens,
   getBallisticsFX: () => ballisticsFX,
   getMultiplayer: () => mpClient,
   onHealthChange: (hp, maxHp) => updatePlayerHpHud(hp, maxHp),
-  onToggleWeaponTuner: () => toggleWeaponTuner(),
+  onToggleWeaponTuner: () => {
+    if (weaponsUnlocked) toggleWeaponTuner();
+  },
+  onCitizenInteract: (hit) => {
+    const el = document.getElementById('inspector-name');
+    if (el && hit?.citizen) {
+      const reaction = hit.action === 'nudged' ? 'Nudged!' : 'Waving back!';
+      el.textContent = `${hit.citizen.name} · ${reaction}`;
+    }
+  },
   onBrRestart: () => startBattleRoyaleMatch(),
   onCycleGameMode: () => {
     const idx = GAME_MODES.indexOf(targetNPCs.gameMode);
@@ -967,8 +979,9 @@ const fppController = new FirstPersonController(camera, renderer.domElement, {
   },
   onModeChange: (isFpp) => {
     cameraRig.controls.enabled = !isFpp;
-    targetNPCs.setVisible(isFpp);
-    campusCitizens.setVisible(!isFpp);
+    const combatActive = isFpp && weaponsUnlocked;
+    targetNPCs.setVisible(combatActive);
+    campusCitizens.setVisible(!combatActive);
     // FPP budget profile: drop DPR cap, tighten grass draw distance, slightly boost horizon fog
     applyAdaptiveDpr(isFpp);
     grassField?.setFadeDistances?.(isFpp ? 35 : 86, isFpp ? 65 : 127);
@@ -980,14 +993,16 @@ const fppController = new FirstPersonController(camera, renderer.domElement, {
     }
     const weaponHud = document.getElementById('fpp-weapon-hud');
     if (weaponHud) {
-      weaponHud.classList.toggle('is-hidden', !isFpp);
+      weaponHud.classList.toggle('is-hidden', !combatActive);
     }
     if (fppModeHud) {
-      fppModeHud.classList.toggle('is-hidden', !isFpp);
+      fppModeHud.classList.toggle('is-hidden', !combatActive);
     }
-    if (!isFpp) {
+    if (!combatActive) {
       setWeaponTunerOpen(false);
       fppPickupPrompt?.classList.add('is-hidden');
+    }
+    if (!isFpp) {
       fppBrToast?.classList.add('is-hidden');
     }
     const fppBtn = document.getElementById('btn-fpp-toggle');
@@ -1006,8 +1021,9 @@ const fppController = new FirstPersonController(camera, renderer.domElement, {
     }
     const hint = document.getElementById('inspector-name');
     if (hint && isFpp) {
-      hint.textContent =
-        'FPP: WASD walk · 2×W sprint · Shift crouch · Space jump · 1–6 / Scroll loadout · F pickup · G discard · B mode · T tune · P exit';
+      hint.textContent = weaponsUnlocked
+        ? 'FPP: WASD walk · 2×W sprint · Shift crouch · Space jump · 1–6 / Scroll loadout · F pickup · G discard · B mode · T tune · P exit'
+        : 'FPP: WASD walk · 2×W sprint · Shift crouch · Space jump · LMB / E greet · RMB nudge · P exit';
     }
   },
 });
@@ -1015,9 +1031,91 @@ const fppController = new FirstPersonController(camera, renderer.domElement, {
 const mBtnPickup = document.getElementById('m-btn-pickup');
 const origOnPickupPrompt = fppController.onPickupPrompt;
 fppController.onPickupPrompt = (pickup) => {
+  if (!weaponsUnlocked) {
+    fppPickupPrompt?.classList.add('is-hidden');
+    if (mBtnPickup) mBtnPickup.classList.add('is-hidden');
+    return;
+  }
   origOnPickupPrompt?.(pickup);
   if (mBtnPickup) mBtnPickup.classList.toggle('is-hidden', !pickup);
 };
+
+function applyWeaponsUnlocked(unlocked, { notify = false } = {}) {
+  weaponsUnlocked = Boolean(unlocked);
+  fppController.setWeaponsUnlocked(weaponsUnlocked);
+
+  const isFpp = fppController.isEnabled();
+  const combatActive = isFpp && weaponsUnlocked;
+  targetNPCs.setVisible(combatActive);
+  campusCitizens.setVisible(!combatActive);
+
+  document.getElementById('fpp-weapon-hud')?.classList.toggle('is-hidden', !combatActive);
+  if (fppModeHud) fppModeHud.classList.toggle('is-hidden', !combatActive);
+  if (!weaponsUnlocked) {
+    setWeaponTunerOpen(false);
+    fppPickupPrompt?.classList.add('is-hidden');
+  }
+
+  // Hide/show weapon & Battle Royale controls in the drawer and mobile HUD
+  const brTabBtn = document.querySelector('[data-drawer-tab="br"]');
+  if (brTabBtn) {
+    brTabBtn.classList.toggle('is-hidden', !weaponsUnlocked);
+    if (!weaponsUnlocked && brTabBtn.classList.contains('is-active')) {
+      document.querySelector('[data-drawer-tab="env"]')?.click();
+    }
+  }
+  document.querySelector('.drawer-quick-modes')?.classList.toggle('is-hidden', !weaponsUnlocked);
+  document.getElementById('m-btn-ads')?.classList.toggle('is-hidden', !weaponsUnlocked);
+  document.getElementById('m-btn-reload')?.classList.toggle('is-hidden', !weaponsUnlocked);
+  if (!weaponsUnlocked && mBtnPickup) mBtnPickup.classList.add('is-hidden');
+  const mFireBtn = document.getElementById('m-btn-fire');
+  if (mFireBtn) mFireBtn.textContent = weaponsUnlocked ? 'FIRE' : 'WAVE';
+
+  const hint = document.getElementById('inspector-name');
+  if (hint && isFpp) {
+    hint.textContent = weaponsUnlocked
+      ? 'FPP: WASD walk · 2×W sprint · Shift crouch · Space jump · 1–6 / Scroll loadout · F pickup · G discard · B mode · T tune · P exit'
+      : 'FPP: WASD walk · 2×W sprint · Shift crouch · Space jump · LMB / E greet · RMB nudge · P exit';
+  }
+
+  if (notify) {
+    showBrToast(
+      weaponsUnlocked
+        ? 'CHEAT ACTIVATED · Tactical Weapons Unlocked (Ctrl+Shift+G to hide)'
+        : 'CAMPUS MODE RESTORED · Weapons Hidden',
+      3.4
+    );
+  }
+}
+
+// Hide all weapon UI & combat features by default on startup
+applyWeaponsUnlocked(false, { notify: false });
+
+// Secret cheat combo: Ctrl + Shift + G or typing "SUNNWAR" toggles Tactical Weapons Mode
+let cheatKeyBuffer = '';
+let cheatKeyTimer = null;
+window.addEventListener('keydown', (e) => {
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
+
+  if (e.ctrlKey && e.shiftKey && e.code === 'KeyG') {
+    e.preventDefault();
+    applyWeaponsUnlocked(!weaponsUnlocked, { notify: true });
+    return;
+  }
+
+  if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key && e.key.length === 1 && /[a-z]/i.test(e.key)) {
+    cheatKeyBuffer = (cheatKeyBuffer + e.key.toUpperCase()).slice(-10);
+    clearTimeout(cheatKeyTimer);
+    cheatKeyTimer = setTimeout(() => {
+      cheatKeyBuffer = '';
+    }, 2500);
+    if (cheatKeyBuffer.endsWith('SUNNWAR')) {
+      cheatKeyBuffer = '';
+      applyWeaponsUnlocked(!weaponsUnlocked, { notify: true });
+    }
+  }
+});
 
 // Compact quick actions inside the single Settings drawer
 document.getElementById('m-quick-fpp')?.addEventListener('click', () => {
@@ -1527,9 +1625,10 @@ gltfLoader.load(
       groundMeshes: campusGroundMeshes,
       count: 14,
     });
-    targetNPCs.setVisible(fppController.isEnabled());
+    const initialCombatActive = fppController.isEnabled() && weaponsUnlocked;
+    targetNPCs.setVisible(initialCombatActive);
 
-    // Spawn interactive-mode campus teachers & students (strictly hidden in FPP mode)
+    // Spawn campus teachers & students (visible in both Orbit and peaceful FPP mode)
     campusCitizens.spawnAll({
       floorGrid: campusFloorGrid,
       wallGrid: campusWallGrid,
@@ -1538,7 +1637,7 @@ gltfLoader.load(
       teacherCount: 12,
       studentCount: 44,
     });
-    campusCitizens.setVisible(!fppController.isEnabled());
+    campusCitizens.setVisible(!initialCombatActive);
 
     // Re-apply saved foliage, grass, and wind settings from Controls
     ui.syncSceneSettings();
@@ -1605,7 +1704,11 @@ function animate(now) {
     fppController.update(dt);
   } else {
     cameraRig.update(dt);
-    campusCitizens.update(dt, elapsed, camera);
+  }
+  if (campusCitizens.group.visible) {
+    campusCitizens.update(dt, elapsed, camera, {
+      playerPos: fppController.isEnabled() ? camera.position : null,
+    });
   }
 
   if (narraForest) {
@@ -1631,7 +1734,7 @@ function animate(now) {
     }
   }
 
-  if (brState.active && targetNPCs.gameMode === 'br' && fppController.isEnabled()) {
+  if (weaponsUnlocked && brState.active && targetNPCs.gameMode === 'br' && fppController.isEnabled()) {
     // Shrink Safe Zone smoothly toward minimum radius (when enabled)
     if (brConfig.zoneEnabled && !brState.victory && brState.zone.radius > brState.zone.minRadius) {
       brState.zone.radius = Math.max(
@@ -1679,34 +1782,36 @@ function animate(now) {
     }
   }
 
-  targetNPCs.update(dt, camera, {
-    playerPos: fppController.isEnabled() ? camera.position : null,
-    playerAlive: fppController.isEnabled() && !fppController.isDead,
-    collisionRoot: campusRoot,
-    ballisticsFX,
-    audio: fppController.audio,
-    brZone: brState.active && brConfig.zoneEnabled ? brState.zone : null,
-    brDropPos: brState.active ? brState.activeDropPos : null,
-    onPlayerHit: ({ damage, sourcePos, label }) => {
-      fppController.takeDamage(damage, sourcePos, label);
-    },
-    onWaveClear: () => {
-      fppController.healFull();
-    },
-    onBrVictory: ({ kills }) => {
-      brState.victory = true;
-      showBrToast(`VICTORY ROYALE! · ${kills} Eliminations · Click Battle Royale to Play Again`, 10);
-      fppController.audio.playWaveStart();
-    },
-    onNpcPickupDrop: ({ label }) => {
-      const remaining = ballisticsFX.findNearestDroppedByMode('m82a1', camera.position, 999);
-      if (!remaining) {
-        brState.activeDropPos = null;
-      }
-      showBrToast(`ALERT: ${label} CLAIMED THE M82A1 AIRDROP!`, 5.0);
-      fppController.audio.playWaveStart();
-    },
-  });
+  if (weaponsUnlocked && fppController.isEnabled()) {
+    targetNPCs.update(dt, camera, {
+      playerPos: camera.position,
+      playerAlive: !fppController.isDead,
+      collisionRoot: campusRoot,
+      ballisticsFX,
+      audio: fppController.audio,
+      brZone: brState.active && brConfig.zoneEnabled ? brState.zone : null,
+      brDropPos: brState.active ? brState.activeDropPos : null,
+      onPlayerHit: ({ damage, sourcePos, label }) => {
+        fppController.takeDamage(damage, sourcePos, label);
+      },
+      onWaveClear: () => {
+        fppController.healFull();
+      },
+      onBrVictory: ({ kills }) => {
+        brState.victory = true;
+        showBrToast(`VICTORY ROYALE! · ${kills} Eliminations · Click Battle Royale to Play Again`, 10);
+        fppController.audio.playWaveStart();
+      },
+      onNpcPickupDrop: ({ label }) => {
+        const remaining = ballisticsFX.findNearestDroppedByMode('m82a1', camera.position, 999);
+        if (!remaining) {
+          brState.activeDropPos = null;
+        }
+        showBrToast(`ALERT: ${label} CLAIMED THE M82A1 AIRDROP!`, 5.0);
+        fppController.audio.playWaveStart();
+      },
+    });
+  }
   ballisticsFX.update(dt);
 
   // Sync local player state & interpolate remote players
